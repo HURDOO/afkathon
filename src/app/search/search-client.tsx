@@ -6,11 +6,12 @@ import { ErrorBox, Progress } from "@/components/scout/progress";
 import { RecommendationCard } from "@/components/scout/recommendation-card";
 import { SegmentPlayer, SegmentPlayerProvider } from "@/components/scout/segment-player";
 import { DEMO_QUERY, type Criteria } from "@/lib/scout/criteria";
+import { fetchWithin, MAX_WAIT, type Busy } from "@/lib/scout/limits";
 import { fetchRecommendation, getWorkspace, reasonCache, updateWorkspace, type RecommendResponse, type Snapshot } from "@/lib/scout/workspace";
 
 export function SearchClient() {
   const [text, setText] = useState(DEMO_QUERY);
-  const [busy, setBusy] = useState<string | null>(null);
+  const [busy, setBusy] = useState<Busy | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [criteria, setCriteria] = useState<Criteria | null>(null);
   const [draft, setDraft] = useState<Criteria | null>(null);
@@ -21,7 +22,7 @@ export function SearchClient() {
   const [editing, setEditing] = useState(false);
 
   async function rank(q: string, c: Criteria, prev: RecommendResponse | null) {
-    setBusy("코드가 조건 필터·지표·점수를 계산하고, AI가 추천 사유를 쓰는 중");
+    setBusy({ label: "코드가 조건 필터·지표·점수를 계산하고, AI가 추천 사유를 쓰는 중", maxSec: MAX_WAIT.recommend });
     const cache = prev ? reasonCache({ at: "", recommendation: prev.recommendation, reasons: prev.reasons, reasonError: null }) : {};
     const r = await fetchRecommendation(q, c, getWorkspace().analyses, cache);
     setResult(r);
@@ -36,8 +37,8 @@ export function SearchClient() {
     setSavedId(null);
     setEditing(false);
     try {
-      setBusy("AI가 문장을 필수 조건·선호 조건·가중치로 해석하는 중");
-      const res = await fetch("/api/scout/criteria", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+      setBusy({ label: "AI가 문장을 필수 조건·선호 조건·가중치로 해석하는 중", maxSec: MAX_WAIT.criteria });
+      const res = await fetchWithin("/api/scout/criteria", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) }, MAX_WAIT.criteria);
       const data = (await res.json()) as { criteria?: Criteria; engine?: string; error?: string };
       if (!res.ok || !data.criteria) throw new Error(data.error ?? "조건 해석 실패");
       setEngine(data.engine ?? "");
@@ -101,7 +102,7 @@ export function SearchClient() {
             )}
           </div>
           {savedId && <p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">조건을 저장했습니다. 새 영상 분석이 저장되면 이 조건으로 자동 재추천합니다.</p>}
-          <Progress label={busy} />
+          <Progress busy={busy} />
           <ErrorBox message={error} />
         </section>
 

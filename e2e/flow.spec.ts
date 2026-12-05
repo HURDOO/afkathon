@@ -15,7 +15,14 @@ test("STEP 1: 체험하기 → 추천 받기 → 해석된 조건·추천 목록
   await expect(page).toHaveURL(/\/search/);
   await expect(page.getByPlaceholder(/고교 2학년 이하 우완/)).toHaveValue(/제구력과 탈삼진/);
 
+  // 로딩 중에는 경과 시간과 최대 대기 시간을 보여 준다
+  await page.route("**/api/scout/criteria", async (route) => {
+    await new Promise((r) => setTimeout(r, 1500));
+    await route.continue();
+  });
   await page.getByRole("button", { name: "추천 받기" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "해석하는 중" })).toContainText("최대 20초");
+  await page.unroute("**/api/scout/criteria");
   const parsed = page.getByRole("region", { name: "AI가 해석한 조건" });
   await expect(parsed).toContainText("고교 2학년 이하 · 우완 · 10이닝 이상 투구");
   await expect(parsed).toContainText("제구력 40%");

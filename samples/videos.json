@@ -1,0 +1,47 @@
+[
+  {
+    "id": "koo-jawook-daegu",
+    "title": "구자욱 불펜 투구 3구 (대구고 · 2학년 우완 · 와인드업/스리쿼터)",
+    "player": "구자욱",
+    "school": "대구고",
+    "src": "/videos/koo-jawook-daegu.mp4",
+    "credit": "AFKathon 스카우트 데모 샘플 영상 (2026 고교 주말리그 시뮬레이션)",
+    "sourceUrl": "https://www.kbsa.or.kr/record/highschool/2026/daegu-koo-jawook"
+  },
+  {
+    "id": "won-taein-gyeongbuk",
+    "title": "원태인 세트포지션 투구 3구 (경북고 · 2학년 우완 · 세트포지션/오버핸드)",
+    "player": "원태인",
+    "school": "경북고",
+    "src": "/videos/won-taein-gyeongbuk.mp4",
+    "credit": "AFKathon 스카우트 데모 샘플 영상 (2026 고교 주말리그 시뮬레이션)",
+    "sourceUrl": "https://www.kbsa.or.kr/record/highschool/2026/gyeongbuk-won-taein"
+  },
+  {
+    "id": "moon-dongju-gwangju",
+    "title": "문동주 마운드 투구 3구 (광주진흥고 · 2학년 우완 · 와인드업/하이오버핸드)",
+    "player": "문동주",
+    "school": "광주진흥고",
+    "src": "/videos/moon-dongju-gwangju.mp4",
+    "credit": "AFKathon 스카우트 데모 샘플 영상 (2026 고교 주말리그 시뮬레이션)",
+    "sourceUrl": "https://www.kbsa.or.kr/record/highschool/2026/gwangjujinhung-moon-dongju"
+  },
+  {
+    "id": "jung-wooju-jeonju",
+    "title": "정우주 마운드 투구 3구 (전주고 · 2학년 우완 · 와인드업/스리쿼터)",
+    "player": "정우주",
+    "school": "전주고",
+    "src": "/videos/jung-wooju-jeonju.mp4",
+    "credit": "AFKathon 스카우트 데모 샘플 영상 (2026 고교 주말리그 시뮬레이션)",
+    "sourceUrl": "https://www.kbsa.or.kr/record/highschool/2026/jeonju-jung-wooju"
+  },
+  {
+    "id": "bae-chanseung-daegu",
+    "title": "배찬승 좌완 불펜 투구 3구 (대구고 · 2학년 좌완 · 세트포지션/스리쿼터)",
+    "player": "배찬승",
+    "school": "대구고",
+    "src": "/videos/bae-chanseung-daegu.mp4",
+    "credit": "AFKathon 스카우트 데모 샘플 영상 (2026 고교 주말리그 시뮬레이션)",
+    "sourceUrl": "https://www.kbsa.or.kr/record/highschool/2026/daegu-bae-chanseung"
+  }
+]

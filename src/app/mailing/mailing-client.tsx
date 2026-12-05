@@ -6,6 +6,7 @@ import { MailLog } from "@/components/scout/mail-log";
 import { ErrorBox, Progress } from "@/components/scout/progress";
 import { RecommendationCard } from "@/components/scout/recommendation-card";
 import { SegmentPlayer, SegmentPlayerProvider } from "@/components/scout/segment-player";
+import { fetchWithin, MAX_WAIT, type Busy } from "@/lib/scout/limits";
 import { fmt } from "@/lib/scout/metrics";
 import { diffRankings, type RankChange } from "@/lib/scout/recommend";
 import { useMeta } from "@/lib/scout/use-meta";
@@ -35,7 +36,7 @@ export function MailingClient() {
   // 직접 고치기 전까지는 서버 기본 수신 주소(MAIL_TO_DEFAULT)를 쓴다
   const [edited, setTo] = useState<string | null>(null);
   const to = edited ?? meta?.mailTo ?? "";
-  const [busy, setBusy] = useState<string | null>(null);
+  const [busy, setBusy] = useState<Busy | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [last, setLast] = useState<MailLogEntry | null>(null);
 
@@ -62,9 +63,9 @@ export function MailingClient() {
         }),
       };
     });
-    setBusy("추천 리포트 메일을 보내는 중");
+    setBusy({ label: "추천 리포트 메일을 보내는 중", maxSec: MAX_WAIT.mail });
     try {
-      const res = await fetch("/api/scout/mail", {
+      const res = await fetchWithin("/api/scout/mail", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -72,7 +73,7 @@ export function MailingClient() {
           sentDigests: w.mailLog.filter((m) => m.status === "sent").map((m) => m.digest),
           trigger: w.conditions.find((c) => c.trigger)?.trigger ?? "저장된 조건의 최신 추천 결과입니다.",
         }),
-      });
+      }, MAX_WAIT.mail);
       const data = (await res.json()) as MailLogEntry & { error?: string };
       if (!res.ok) throw new Error(data.error ?? "발송 실패");
       const entry: MailLogEntry = { id: data.id, at: data.at, to: data.to, status: data.status, detail: data.detail, digest: data.digest, players: data.players };
@@ -101,7 +102,7 @@ export function MailingClient() {
             </button>
           </div>
           <p className="text-xs text-zinc-500">저장된 조건 {w.conditions.length}개의 상위 {MAIL_TOP}명과 바뀐 부분을 보냅니다. 같은 추천 결과는 같은 주소로 두 번 보내지 않습니다.{meta && !meta.mailConfigured && !meta.fixtures ? " (서버에 메일 발송 설정이 아직 없습니다)" : ""}</p>
-          <Progress label={busy} />
+          <Progress busy={busy} />
           <ErrorBox message={error} />
           {last && (
             <p role="status" className="text-sm font-medium">

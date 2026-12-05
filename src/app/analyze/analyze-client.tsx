@@ -5,6 +5,7 @@ import { AnalysisView } from "@/components/scout/analysis-view";
 import { ErrorBox, Progress } from "@/components/scout/progress";
 import { SegmentPlayer, SegmentPlayerProvider } from "@/components/scout/segment-player";
 import type { SavedAnalysis } from "@/lib/scout/analysis";
+import { fetchWithin, MAX_WAIT, type Busy } from "@/lib/scout/limits";
 import { getWorkspace, reevaluateAll, updateWorkspace } from "@/lib/scout/workspace";
 
 interface Video { id: string; title: string; player: string; school: string; src: string; credit: string; sourceUrl: string; playerId: string | null }
@@ -12,7 +13,7 @@ interface Video { id: string; title: string; player: string; school: string; src
 export function AnalyzeClient() {
   const [videos, setVideos] = useState<Video[] | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
+  const [busy, setBusy] = useState<Busy | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [analysis, setAnalysis] = useState<SavedAnalysis | null>(null);
   const [reeval, setReeval] = useState<{ done: number; total: number } | null>(null);
@@ -35,8 +36,8 @@ export function AnalyzeClient() {
     setAnalysis(null);
     setReeval(null);
     try {
-      setBusy("Gemini가 영상을 보고 투구 구간·폼·중심 이동·일관성을 분석하는 중 (보통 20~60초)");
-      const res = await fetch("/api/scout/analyze", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ videoId: video.id }) });
+      setBusy({ label: "AI가 영상을 보고 투구 구간·폼·중심 이동·일관성을 분석하는 중", maxSec: MAX_WAIT.analyze });
+      const res = await fetchWithin("/api/scout/analyze", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ videoId: video.id }) }, MAX_WAIT.analyze);
       const data = (await res.json()) as { analysis?: SavedAnalysis; error?: string };
       if (!res.ok || !data.analysis) throw new Error(data.error ?? "영상 분석 실패");
       const a = data.analysis;
@@ -47,7 +48,7 @@ export function AnalyzeClient() {
       const total = getWorkspace().conditions.length;
       if (total) {
         setReeval({ done: 0, total });
-        setBusy(`새 분석 결과로 저장된 조건 ${total}개를 자동 재평가하는 중`);
+        setBusy({ label: `새 분석 결과로 저장된 조건 ${total}개를 자동 재평가하는 중`, maxSec: MAX_WAIT.reevaluatePerCondition * total });
         await reevaluateAll(`${a.playerName} 선수의 새 영상 분석(${a.videoTitle})이 저장되어 자동 재평가했습니다.`, (done, t) => setReeval({ done, total: t }));
       }
     } catch (err) {
@@ -87,7 +88,7 @@ export function AnalyzeClient() {
               <Link href="/mailing" className="rounded-lg bg-emerald-600 px-4 py-2.5 font-semibold text-white">재추천 결과 보기 →</Link>
             )}
           </div>
-          <Progress label={busy} />
+          <Progress busy={busy} />
           <ErrorBox message={error} />
           {analysis && !busy && (
             <p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">

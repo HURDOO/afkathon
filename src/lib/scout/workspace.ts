@@ -2,6 +2,7 @@
 import { useSyncExternalStore } from "react";
 import type { SavedAnalysis } from "./analysis";
 import type { Criteria } from "./criteria";
+import { fetchWithin, MAX_WAIT } from "./limits";
 import type { Evaluation, Recommendation } from "./recommend";
 
 // 스카우터 작업공간: 저장된 조건·영상 분석·발송 기록·관심 선수.
@@ -108,12 +109,12 @@ export interface RecommendResponse {
   error?: string;
 }
 
-export async function fetchRecommendation(query: string, criteria: Criteria, analyses: SavedAnalysis[], cachedReasons: Record<string, string>): Promise<RecommendResponse> {
-  const res = await fetch("/api/scout/recommend", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ query, criteria, analyses, cachedReasons }),
-  });
+export async function fetchRecommendation(query: string, criteria: Criteria, analyses: SavedAnalysis[], cachedReasons: Record<string, string>, maxSec: number = MAX_WAIT.recommend): Promise<RecommendResponse> {
+  const res = await fetchWithin(
+    "/api/scout/recommend",
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query, criteria, analyses, cachedReasons }) },
+    maxSec,
+  );
   const data = (await res.json()) as RecommendResponse;
   if (!res.ok) throw new Error(data.error ?? `추천 계산 실패 (HTTP ${res.status})`);
   return data;
@@ -124,7 +125,7 @@ export async function reevaluateAll(trigger: string, onProgress?: (done: number,
   const w = read();
   let done = 0;
   for (const c of w.conditions) {
-    const r = await fetchRecommendation(c.text, c.criteria, read().analyses, reasonCache(c.current));
+    const r = await fetchRecommendation(c.text, c.criteria, read().analyses, reasonCache(c.current), MAX_WAIT.reevaluatePerCondition);
     const snap: Snapshot = { at: new Date().toISOString(), recommendation: r.recommendation, reasons: r.reasons, reasonError: r.reasonError };
     updateWorkspace((x) => ({
       ...x,
