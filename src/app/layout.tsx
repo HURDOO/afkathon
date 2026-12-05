@@ -14,8 +14,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "타석노트",
-  description: "독립야구단 트라이아웃 지원자의 경기 장면을 조건별로 찾아 비교하는 스카우팅 도구",
+  title: "AI 스카우팅 — 고교 투수 추천 자동화",
+  description: "스카우터가 문장으로 등록한 조건에 맞는 고교 투수를 공식 기록과 영상 분석으로 찾아 추천하고, 새 데이터가 들어오면 다시 찾아 메일로 보내 줍니다.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

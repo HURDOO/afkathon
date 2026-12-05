@@ -20,8 +20,8 @@ export interface DemoVideo {
  * 테스트(e2e)에서만 fixtures/를 쓴다. Vercel 배포에서는 환경변수가 있어도 무시해서
  * '테스트투수01' 같은 픽스처가 배포 화면에 절대 나오지 않게 한다.
  */
-export const useFixtures = () => process.env.SCOUT_FIXTURES === "1" && !process.env.VERCEL;
-const dir = () => path.join(process.cwd(), useFixtures() ? "fixtures" : "data");
+export const fixturesEnabled = () => process.env.SCOUT_FIXTURES === "1" && !process.env.VERCEL;
+const dir = () => path.join(process.cwd(), fixturesEnabled() ? "fixtures" : "data");
 
 export async function loadPlayers(): Promise<{ players: Player[]; errors: string[] }> {
   const text = await readFile(path.join(dir(), "players.csv"), "utf8").catch(() => "");
