@@ -21,6 +21,7 @@ test("Scoutline 공개 시연에서 3명 추천부터 영상 검수와 메일 �
     await page.goto(demoURL);
     await page.getByRole("link", { name: /예시 데이터로 체험하기/ }).click();
     await page.getByRole("button", { name: "조건 해석 및 검색", exact: true }).click();
+    await expect(page.locator("[data-interpretation]")).toBeVisible();
     await expect(page.locator(".result-count")).toHaveText("3명");
     await expect(page.locator(".data-table tbody tr")).toHaveCount(3);
     await expectRobotCompatible(page);

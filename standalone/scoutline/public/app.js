@@ -22,6 +22,10 @@ let analysisModule;
 let demoPlaybackUrl;
 let reviewDraft;
 let shareLink = '';
+let interpretation = null;
+let brief = null;
+let briefStatus = '';
+let briefToken = 0;
 
 const escape = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const handLabel = (hand) => ({ right: '우완', left: '좌완' })[hand] || '전체';
@@ -206,6 +210,48 @@ function formData(form) {
   return values;
 }
 
+function engineName({ engine, model: modelId, fallback }) {
+  if (engine === 'gemini') return `Gemini · ${modelId}`;
+  if (engine === 'claude') return `Claude · ${modelId}${fallback ? ' (폴백)' : ''}`;
+  return '규칙 기반';
+}
+
+function fallbackNotice(info) {
+  if (!info?.notice) return '';
+  return `<p class="ai-notice ${info.fallback ? 'ai-notice-fallback' : ''}" data-ai-notice>${escape(info.notice)}</p>`;
+}
+
+function interpretationNote() {
+  if (!interpretation) return '';
+  const ai = interpretation.engine !== 'rule';
+  return `<div class="ai-note" data-interpretation="${escape(interpretation.engine)}">
+    <span class="badge ${!ai ? 'badge-muted' : interpretation.fallback ? 'badge-amber' : 'badge-green'}">${ai ? 'AI 조건 해석' : '조건 해석'} · ${escape(engineName(interpretation))}</span>
+    ${interpretation.summary ? `<p>${escape(interpretation.summary)}</p>` : ''}
+    ${fallbackNotice(interpretation)}
+    ${ai ? '<p class="muted">AI가 해석한 조건입니다. 아래에서 값을 직접 고친 뒤 조건 적용을 누르세요.</p>' : ''}
+  </div>`;
+}
+
+function briefPanel() {
+  if (!briefStatus) return '<div id="ai-brief" hidden></div>';
+  if (briefStatus === 'loading') {
+    return `<section id="ai-brief" class="panel stack ai-brief" aria-busy="true">${section('AI 스카우팅 브리핑', '상위 후보의 기록과 근거로 브리핑을 작성하고 있습니다.')}<p class="muted" role="status">AI 브리핑 생성 중…</p></section>`;
+  }
+  if (!brief) {
+    return `<section id="ai-brief" class="panel stack ai-brief">${section('AI 스카우팅 브리핑')}<p class="muted">지금은 AI 브리핑을 받을 수 없습니다. 검색 결과와 추천 근거는 그대로 사용할 수 있습니다.</p></section>`;
+  }
+  return `<section id="ai-brief" class="panel stack ai-brief" data-ai-engine="${escape(brief.engine)}">
+    ${section('AI 스카우팅 브리핑', '기록과 추천 근거만으로 작성한 초안입니다. 최종 판단은 스카우터가 합니다.', `<span class="badge ${brief.fallback ? 'badge-amber' : 'badge-green'}">${escape(engineName(brief))}</span>`)}
+    ${fallbackNotice(brief)}
+    <p class="ai-overview">${escape(brief.overview)}</p>
+    <ul class="ai-players">${brief.players.map((item) => `<li>
+      <a class="player-name" href="${playerLink(item.id)}">${escape(item.name)}</a> <strong>${escape(item.headline)}</strong>
+      <ul class="reason-list">${item.strengths.map((text) => `<li>강점 · ${escape(text)}</li>`).join('')}${item.checkpoints.map((text) => `<li>확인할 점 · ${escape(text)}</li>`).join('')}</ul>
+    </li>`).join('')}</ul>
+    <p class="notice"><strong>다음 단계</strong> · ${escape(brief.nextStep)}</p>
+  </section>`;
+}
+
 function criteriaEditor(conditions) {
   const unsupported = [
     conditions.unsupportedPosition ? '투수 외 포지션' : '',
@@ -216,6 +262,7 @@ function criteriaEditor(conditions) {
   const grades = [1, 2, 3].map((grade) => [grade, `${grade}학년`]);
   return `<form class="panel stack" id="criteria-form">
     ${section('검색 조건', `해석한 문장 · ${escape(interpretedQuery)}`)}
+    ${interpretationNote()}
     ${unsupported.length ? `<div class="inline-actions notice"><span>${escape(unsupported.join(', '))} 조건은 지원하지 않습니다.</span>${formToggle('clearUnsupported', '지원하지 않는 조건 제외', false)}</div>` : ''}
     <div class="form-grid grid-3">
       ${choiceField('gradeMin', '최소 학년', conditions.gradeMin, grades)}
@@ -250,7 +297,8 @@ function searchPage() {
     ${criteria ? `<section class="stack">
       ${section(`검색 결과 <span class="result-count">${results.length}명</span>`, [selectionCount(criteria.maxResults, eligibleCount), '조건 적합도는 측정된 근거를 사용합니다. 근거 비율은 선호 가중치 중 측정값이 있는 비율입니다.'].filter(Boolean).join(' · '))}
       <div class="panel panel-table">${results.length ? playerTable(results) : empty(emptySelection(criteria.maxResults), '검색 조건을 수정하고 다시 적용해 주세요.')}</div>
-    </section>` : ''}`;
+    </section>
+    ${briefPanel()}` : ''}`;
 }
 
 function metric(label, value, unit = '') {
@@ -331,6 +379,16 @@ function broadcastEvidence(broadcast) {
     </section>`;
 }
 
+function playerBrief(id) {
+  const item = brief?.players.find((entry) => entry.id === id);
+  if (!item) return '';
+  return `<section class="panel stack ai-brief">
+    ${section('AI 스카우팅 메모', escape(item.headline), `<span class="badge ${brief.fallback ? 'badge-amber' : 'badge-green'}">${escape(engineName(brief))}</span>`)}
+    ${fallbackNotice(brief)}
+    <ul class="reason-list">${item.strengths.map((text) => `<li>강점 · ${escape(text)}</li>`).join('')}${item.checkpoints.map((text) => `<li>확인할 점 · ${escape(text)}</li>`).join('')}</ul>
+  </section>`;
+}
+
 function playerPage(id) {
   const player = model.players.find((candidate) => candidate.id === id);
   if (!player) return empty('선수를 찾을 수 없습니다.', '검색 결과를 다시 확인해 주세요.', link('선수 탐색', '#search'));
@@ -346,6 +404,7 @@ function playerPage(id) {
       ${section('시즌 경기 기록', escape(player.source), player.fictional ? '<span class="badge badge-muted">샘플 기록</span>' : `<a class="badge badge-blue" href="${escape(player.kbsa.profileUrl)}" rel="noreferrer">KBSA 공식 기록</a>`)}
       <dl class="metric-grid">${metric('평균자책점', number(records.era, 2))}${metric('WHIP', number(records.whip, 2))}${metric('투구 이닝', innings)}${metric('탈삼진', number(records.strikeouts), '개')}${metric('탈삼진율', number(records.strikeoutRate, 1), '%')}${metric('볼넷 비율', number(records.walkRate, 1), '%')}</dl>
     </section>
+    ${playerBrief(id)}
     ${match ? `<section class="panel stack">
       ${section('추천 근거', '선수 검색에 적용한 조건과 측정값입니다.', `<span class="score">${match.score === null ? '미측정' : `${match.score}점`}</span>`)}
       <ul class="reason-list">${[...match.reasons, ...match.missing].map((reason) => `<li>${escape(reason)}</li>`).join('')}</ul>
@@ -460,8 +519,28 @@ async function search(nextQuery, nextCriteria) {
   shareLink = '';
   query = nextQuery;
   const response = await api('/api/search', { method: 'POST', payload: { query, criteria: nextCriteria } });
+  if (query !== interpretedQuery || !nextCriteria) interpretation = response.interpretation ?? null;
   interpretedQuery = query;
   ({ criteria, results, eligibleCount } = response);
+  void loadBrief();
+}
+
+async function loadBrief() {
+  const token = ++briefToken;
+  brief = null;
+  briefStatus = model.ai?.enabled && results.length ? 'loading' : '';
+  if (!briefStatus) return;
+  try {
+    const response = await api('/api/brief', { method: 'POST', payload: { query: interpretedQuery, criteria } });
+    if (token !== briefToken) return;
+    brief = response.brief;
+  } catch {
+    if (token !== briefToken) return;
+    brief = null;
+  }
+  briefStatus = 'done';
+  const panel = view.querySelector('#ai-brief');
+  if (panel && !busy) panel.outerHTML = briefPanel();
 }
 
 function sharedSearch() {
@@ -534,7 +613,7 @@ function loadAnalysis() {
 
 async function refreshSearchResults() {
   const [example, refreshed] = await Promise.all([
-    api('/api/search', { method: 'POST', payload: { query: EXAMPLE } }),
+    api('/api/search', { method: 'POST', payload: { query: EXAMPLE, ai: false } }),
     criteria && api('/api/search', { method: 'POST', payload: { query: interpretedQuery, criteria } }),
   ]);
   exampleResults = example.results;
@@ -710,7 +789,7 @@ window.addEventListener('hashchange', () => {
 
 async function boot() {
   try {
-    const [state, example] = await Promise.all([api('/api/state'), api('/api/search', { method: 'POST', payload: { query: EXAMPLE } })]);
+    const [state, example] = await Promise.all([api('/api/state'), api('/api/search', { method: 'POST', payload: { query: EXAMPLE, ai: false } })]);
     updateModel(state);
     exampleResults = example.results;
     query = EXAMPLE;

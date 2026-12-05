@@ -27,7 +27,8 @@ export default defineConfig({
       : [{
           command: "node standalone/scoutline/scripts/public-demo.mjs",
           url: localScoutlineURL,
-          env: { PORT: new URL(localScoutlineURL).port, PUBLIC_BASE_URL: localScoutlineURL },
+          // AI_DISABLED=1: e2e는 실제 AI를 부르지 않고 규칙 해석으로 결정적으로 검증한다
+          env: { PORT: new URL(localScoutlineURL).port, PUBLIC_BASE_URL: localScoutlineURL, AI_DISABLED: "1" },
           reuseExistingServer: false,
           timeout: 60_000,
         }]),

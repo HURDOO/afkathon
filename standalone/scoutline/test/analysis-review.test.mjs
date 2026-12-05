@@ -23,7 +23,7 @@ async function temporaryServer(testContext) {
   const child = spawn(process.execPath, ['server.mjs'], {
     cwd: root, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
     env: {
-      ...process.env, PORT: String(port), HOST: '127.0.0.1', SCOUTLINE_DATA_DIR: scratch,
+      ...process.env, PORT: String(port), HOST: '127.0.0.1', SCOUTLINE_DATA_DIR: scratch, AI_DISABLED: '1',
       SCOUTLINE_PUBLIC_DEMO: '0', SMTP_HOST: '',
     },
   });
