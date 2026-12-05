@@ -1,10 +1,12 @@
 import "server-only";
 import { CLAUDE_MODEL, getClaude } from "@/lib/claude";
+import type Anthropic from "@anthropic-ai/sdk";
 import { ThinkingLevel } from "@google/genai";
 import { GEMINI_MODEL, getGemini } from "@/lib/gemini";
 import { isGeminiCoolingDown, noteGeminiError } from "@/lib/gemini-cooldown";
 import { ARM_SLOTS, CONSISTENCY, SETUPS, STABILITY, validateAnalysis, type VideoAnalysis } from "./analysis";
 import { DEFAULT_MIN_INNINGS, PREF_KEYS, PREFS, validateCriteria, type Criteria } from "./criteria";
+import { extractFrames, FRAME_FPS } from "./frames";
 import type { Evaluation } from "./recommend";
 
 // LLM은 (a) 문장→조건 JSON (b) 영상 관찰 (c) 계산 결과→추천 사유 문장만 한다.
@@ -12,6 +14,9 @@ import type { Evaluation } from "./recommend";
 
 /** e2e 테스트에서만 AI를 부르지 않는다. 배포(Vercel)에서는 절대 켜지지 않는다 */
 export const aiDisabled = () => process.env.AI_DISABLED === "1" && !process.env.VERCEL;
+
+/** 영상 분석만 끄기 (Gemini 영상 한도가 없을 때 로컬 데모용). 배포에서는 무시 */
+export const videoAiDisabled = () => aiDisabled() || (process.env.AI_VIDEO_DISABLED === "1" && !process.env.VERCEL);
 
 export class AiError extends Error {}
 
@@ -33,13 +38,18 @@ async function geminiJson(contents: Parameters<ReturnType<typeof getGemini>["mod
   return JSON.parse(res.text ?? "") as unknown;
 }
 
-async function claudeJson(prompt: string, schema: Record<string, unknown>) {
-  const res = await getClaude().messages.create({
+type ClaudeContent = Anthropic.Beta.BetaContentBlockParam[];
+
+async function claudeJson(content: string | ClaudeContent, schema: Record<string, unknown>) {
+  const res = await getClaude().beta.messages.create({
     model: CLAUDE_MODEL,
-    max_tokens: 4096,
+    max_tokens: 16000,
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default", // 안전 분류기가 거절하면 서버가 다른 모델로 자동 재시도
     output_config: { effort: "low", format: { type: "json_schema", schema: strict(schema) } },
-    messages: [{ role: "user", content: prompt }],
+    messages: [{ role: "user", content }],
   });
+  if (res.stop_reason === "refusal") throw new Error("Claude가 요청을 거절했습니다");
   const block = res.content.find((b) => b.type === "text");
   if (!block || block.type !== "text") throw new Error("Claude 응답에 텍스트 없음");
   return JSON.parse(block.text) as unknown;
@@ -235,11 +245,11 @@ const ANALYSIS_PROMPT = `이 영상은 고교 투수의 투구 장면이다. 영
 보이지 않으면 "판단 불가"를 쓰고 추정하지 않는다. 구속·회전수·관절 각도 수치를 만들어 내지 않는다.`;
 
 export async function analyzeVideo(video: { bytes: Buffer; mimeType: string } | null): Promise<{ data: VideoAnalysis; engine: string }> {
-  if (aiDisabled()) return { data: TEST_ANALYSIS, engine: "테스트 모드(AI 미호출)" };
+  if (videoAiDisabled()) return { data: TEST_ANALYSIS, engine: "테스트 모드(AI 미호출)" };
   if (!video) throw new AiError("영상 파일을 불러오지 못했습니다");
-  // 영상은 Gemini만 볼 수 있다. 레이트리밋 쿨다운이어도 시도한다.
   let lastError = "";
-  for (let attempt = 0; attempt < 2; attempt++) {
+  // 순서: Gemini(영상 직접) → 429·503이면 5분간 건너뛰고, 실패하면 Claude(프레임 이미지)
+  for (let attempt = 0; attempt < 2 && !isGeminiCoolingDown(); attempt++) {
     try {
       const raw = await geminiJson(
         [{ role: "user", parts: [{ inlineData: { data: video.bytes.toString("base64"), mimeType: video.mimeType } }, { text: ANALYSIS_PROMPT }] }],
@@ -250,10 +260,44 @@ export async function analyzeVideo(video: { bytes: Buffer; mimeType: string } | 
     } catch (err) {
       lastError = (err as Error).message;
       console.warn(`[ai] Gemini 영상 분석 시도 ${attempt + 1} 실패:`, lastError.slice(0, 300));
-      if (noteGeminiError(err)) throw new AiError(friendly(lastError)); // 한도 초과면 재시도해도 소용없음
+      if (noteGeminiError(err)) break; // 한도 초과면 재시도하지 않고 바로 Claude
+    }
+  }
+  if (process.env.ANTHROPIC_API_KEY) {
+    try {
+      return await analyzeFramesWithClaude(video.bytes);
+    } catch (err) {
+      console.warn("[ai] Claude 프레임 분석 실패:", (err as Error).message.slice(0, 300));
+      lastError = lastError ? `${friendly(lastError)} / Claude 폴백도 실패: ${(err as Error).message.slice(0, 120)}` : (err as Error).message;
+      throw new AiError(lastError);
     }
   }
   throw new AiError(friendly(lastError));
+}
+
+async function analyzeFramesWithClaude(bytes: Buffer): Promise<{ data: VideoAnalysis; engine: string }> {
+  const frames = await extractFrames(bytes);
+  if (frames.length === 0) throw new Error("영상에서 프레임을 뽑지 못했습니다");
+  const duration = frames.length / FRAME_FPS;
+  const content: ClaudeContent = [
+    { type: "text", text: `아래는 한 영상에서 ${1 / FRAME_FPS}초 간격으로 뽑은 프레임 ${frames.length}장이다. 각 이미지 앞의 t는 영상 시작 기준 초다. 영상 길이는 약 ${duration}초다.` },
+    ...frames.flatMap((f) => [
+      { type: "text" as const, text: `t=${f.t.toFixed(1)}s` },
+      { type: "image" as const, source: { type: "base64" as const, media_type: "image/jpeg" as const, data: f.jpegBase64 } },
+    ]),
+    { type: "text", text: `${ANALYSIS_PROMPT}\n프레임 사이(${1 / FRAME_FPS}초)의 동작은 보이지 않으므로, 프레임 간격 때문에 판단할 수 없는 점은 limitations에 적는다.` },
+  ];
+  let lastError = "";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const data = validateAnalysis(await claudeJson(content, ANALYSIS_SCHEMA), duration + 1);
+      return { data, engine: `${CLAUDE_MODEL} (Gemini 대신 프레임 ${frames.length}장 분석)` };
+    } catch (err) {
+      lastError = (err as Error).message;
+      console.warn(`[ai] Claude 프레임 분석 시도 ${attempt + 1} 실패:`, lastError.slice(0, 300));
+    }
+  }
+  throw new Error(lastError);
 }
 
 /** e2e 전용. 화면에는 엔진이 '테스트 모드'로 표시된다 */

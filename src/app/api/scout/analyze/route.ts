@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { SavedAnalysis } from "@/lib/scout/analysis";
-import { aiDisabled, analyzeVideo, friendly } from "@/lib/scout/ai";
+import { analyzeVideo, friendly, videoAiDisabled } from "@/lib/scout/ai";
 import { playerId } from "@/lib/scout/csv";
 import { loadPlayers, loadVideos } from "@/lib/scout/data";
 import { dbUpsert } from "@/lib/scout/db";
@@ -31,7 +31,7 @@ export async function POST(req: Request) {
 
   const started = Date.now();
   try {
-    const bytes = aiDisabled() ? null : await loadVideoBytes(video.src, new URL(req.url).origin);
+    const bytes = videoAiDisabled() ? null : await loadVideoBytes(video.src, new URL(req.url).origin);
     const { data, engine } = await analyzeVideo(bytes);
     const saved: SavedAnalysis = {
       id: crypto.randomUUID(),
