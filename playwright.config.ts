@@ -9,6 +9,8 @@ export default defineConfig({
   testDir: "./e2e",
   timeout: 180_000, // 로봇 제한: 전체 3분
   use: { baseURL },
+  // 실제 AI를 부르는 배포·터널 점검은 화면의 최대 대기 시간(조건 20초·추천 30초·영상 75초)까지 기다린다
+  expect: { timeout: process.env.E2E_BASE_URL ? 80_000 : 5_000 },
   testIgnore: process.env.E2E_BASE_URL ? UNIT : [],
   projects: [
     { name: "desktop", use: { ...devices["Desktop Chrome"] } },

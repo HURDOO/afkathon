@@ -1,5 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 
+// 로컬은 fixtures + AI 미호출 모드라 결과 문구가 고정된다. 배포·터널 주소(E2E_BASE_URL)는 실제 AI라
+// 가중치·사유·순위가 달라질 수 있어 구조만 확인한다.
+const local = !process.env.E2E_BASE_URL;
+
 function trackErrors(page: Page) {
   const errors: string[] = [];
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
@@ -22,19 +26,21 @@ test("STEP 1: 체험하기 → 추천 받기 → 해석된 조건·추천 목록
   });
   await page.getByRole("button", { name: "추천 받기" }).click();
   await expect(page.getByRole("status").filter({ hasText: "해석하는 중" })).toContainText("최대 20초");
-  await page.unroute("**/api/scout/criteria");
   const parsed = page.getByRole("region", { name: "AI가 해석한 조건" });
   await expect(parsed).toContainText("고교 2학년 이하 · 우완 · 10이닝 이상 투구");
-  await expect(parsed).toContainText("제구력 40%");
+  if (local) await expect(parsed).toContainText("제구력 40%");
 
   const list = page.getByRole("region", { name: "추천 목록" });
   await expect(list).toContainText("표본 부족으로 제외");
   const first = list.getByRole("article").first();
-  await expect(first).toContainText("테스트투수01");
-  await expect(first).toContainText("30.1");
   await expect(first).toContainText("미측정");
   await expect(first).toContainText("공식 기록");
-  await expect(first).toContainText("[테스트 모드]");
+  await expect(first).toContainText("이닝 표본");
+  if (local) {
+    await expect(first).toContainText("테스트투수01");
+    await expect(first).toContainText("30.1");
+    await expect(first).toContainText("[테스트 모드]");
+  }
 
   // 조건 수정: 좌완으로 바꾸면 다시 계산
   await parsed.getByRole("button", { name: "조건 수정" }).click();
@@ -44,7 +50,7 @@ test("STEP 1: 체험하기 → 추천 받기 → 해석된 조건·추천 목록
   await parsed.getByRole("button", { name: "조건 수정" }).click();
   await parsed.getByRole("button", { name: "우완" }).click();
   await parsed.getByRole("button", { name: "수정한 조건으로 다시 계산" }).click();
-  await expect(list.getByRole("article").first()).toContainText("테스트투수01");
+  if (local) await expect(list.getByRole("article").first()).toContainText("테스트투수01");
 
   await page.getByRole("button", { name: "이 조건 저장" }).click();
   await expect(page.getByRole("button", { name: "✔ 저장됨" })).toBeVisible();
@@ -88,16 +94,19 @@ test("STEP 3: 재추천 결과 보기 → 바뀐 부분 강조 → 메일 발송
 
   const changes = page.getByRole("group", { name: "바뀐 부분" });
   await expect(changes).toContainText("테스트투수07");
-  await expect(changes).toContainText("2위 → 1위");
   await expect(changes).toContainText("추천 사유 갱신");
-  const top = page.getByRole("region", { name: "재추천 결과" }).getByRole("article").first();
-  await expect(top).toContainText("테스트투수07");
-  await expect(top).toContainText("▲ 1계단");
-  await expect(top.getByRole("button", { name: /▶/ }).first()).toBeVisible(); // 근거 영상 구간
+  if (local) {
+    await expect(changes).toContainText("2위 → 1위");
+    const top = page.getByRole("region", { name: "재추천 결과" }).getByRole("article").first();
+    await expect(top).toContainText("테스트투수07");
+    await expect(top).toContainText("▲ 1계단");
+    await expect(top.getByRole("button", { name: /▶/ }).first()).toBeVisible(); // 근거 영상 구간
+  }
 
-  await expect(page.getByPlaceholder(/받는 사람 이메일/)).toHaveValue("scout@example.com");
+  await expect(page.getByPlaceholder(/받는 사람 이메일/)).toHaveValue(local ? "scout@example.com" : /@/);
   await page.getByRole("button", { name: "추천 리포트 메일 보내기" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "테스트 모드" })).toBeVisible();
+  // 로컬은 테스트 모드, 배포는 실제 발송 결과(발송됨·실패·중복)가 상태로 나온다
+  await expect(page.getByRole("status").filter({ hasText: local ? "테스트 모드" : /발송|실패|보내지 않았/ })).toBeVisible();
   const log = page.getByRole("list", { name: "발송 기록" });
   await expect(log).toContainText("scout@example.com");
   await expect(log).toContainText("테스트투수07");
