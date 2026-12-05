@@ -1,0 +1,53 @@
+.mail-layout {
+  display: grid;
+  align-items: start;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr) minmax(17rem, .57fr);
+}
+
+.mail-layout > :only-child, .mail-layout > .mail-raw { grid-column: 1 / -1; }
+
+.mail-report-count,
+.mail-player p {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.mail-report-count { margin-inline-start: 4px; color: var(--muted); }
+.mail-player p { margin-top: 3px; }
+
+.mail-players {
+  margin: 0;
+  padding: 0 13px;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.mail-player {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 11px 0;
+  flex-wrap: wrap;
+}
+
+.mail-player + .mail-player { border-top: 1px solid var(--line); }
+.mail-player-title, .mail-player-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.mail-player-actions .btn { min-height: 36px; }
+
+.mail-raw { min-width: 0; }
+.mail-raw summary { color: var(--secondary); cursor: pointer; font-size: 13px; font-weight: 700; }
+.mail-raw .report-body { margin-top: 9px; }
+
+.mail-layout .activity-item { flex-wrap: wrap; }
+.mail-layout .activity-item a[aria-current="true"] { text-decoration: underline; }
+
+@media (max-width: 1020px) {
+  .mail-layout { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 490px) {
+  .mail-player-actions .btn { min-height: 40px; }
+}

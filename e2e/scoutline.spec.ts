@@ -6,7 +6,8 @@ const disallowed = "select, input[type=file], a[target=_blank], [contenteditable
 const missingPlaceholder = "input:not([type=hidden]):not([placeholder]), textarea:not([placeholder])";
 
 async function expectRobotCompatible(page: Page) {
-  await expect(page.locator(disallowed)).toHaveCount(0);
+  const unsupported = await page.locator(disallowed).evaluateAll((elements) => elements.map((element) => element.outerHTML));
+  expect(unsupported, "unsupported controls in review flow").toEqual([]);
   await expect(page.locator(missingPlaceholder)).toHaveCount(0);
 }
 
@@ -20,28 +21,28 @@ test("Scoutline 공개 시연에서 3명 추천부터 영상 검수와 메일 �
   await test.step("예시 검색 결과 3명과 수요를 저장한다", async () => {
     await page.goto(demoURL);
     await page.getByRole("link", { name: /예시 데이터로 체험하기/ }).click();
-    await page.getByRole("button", { name: "조건 해석 및 검색", exact: true }).click();
+    await page.locator("#query-form button[type=submit]").click();
     await expect(page.locator(".result-count")).toHaveText("3명");
     await expect(page.locator(".data-table tbody tr")).toHaveCount(3);
     await expectRobotCompatible(page);
-    await page.getByRole("button", { name: "추천 수요 저장", exact: true }).click();
+    await page.locator('#criteria-form button[name="intent"][value="save"]').click();
     await expect(page).toHaveURL(/#dashboard$/);
   });
 
   await test.step("투구 근거를 재생하고 검수 구간을 수정한다", async () => {
     await page.getByRole("navigation").getByRole("link", { name: "영상 분석" }).click();
-    await page.getByRole("button", { name: "시연 영상 분석 실행", exact: true }).click();
+    await page.locator("button[data-demo-analysis]").click();
     const clip = page.locator(".clip-list button").first();
     await expect(clip).toBeVisible({ timeout: 60_000 });
     await clip.click();
     await expect.poll(() => page.locator("#evidence-video").evaluate(
       (video: HTMLVideoElement) => video.currentTime,
     )).toBeGreaterThan(2);
-    await page.getByRole("button", { name: "영상 근거 검수", exact: true }).click();
+    await page.locator("button[data-review-toggle]").click();
     await page.getByPlaceholder("시작 초").fill("2.70");
     await page.getByPlaceholder("종료 초").fill("4.15");
     await expectRobotCompatible(page);
-    await page.getByRole("button", { name: "검수 확정 및 반영", exact: true }).click();
+    await page.locator("#video-review-form button[type=submit]").click();
     await expect(page.getByText("검수 완료", { exact: true })).toBeVisible();
   });
 

@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 
 const origin = new URL(process.argv[2] || 'http://127.0.0.1:4197').origin;
+const mobileRun = process.argv.includes('--mobile');
 const chromePath = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const profile = await mkdtemp(join(tmpdir(), 'scoutline-review-'));
 const captureDir = process.env.SCOUTLINE_CAPTURE_DIR;
@@ -93,7 +94,7 @@ try {
     const controls = [...document.querySelectorAll('a,button,input,textarea,select,[role=button]')];
     if (!controls.slice(0, 60).includes(element)) throw new Error('처음 60개 조작 요소에 없음');
     const bounds = element.getBoundingClientRect();
-    if (bounds.bottom > innerHeight) element.scrollIntoView({ block: 'center' });
+    if (bounds.top < 0 || bounds.bottom > innerHeight) element.scrollIntoView({ block: 'center' });
     const { x, y, width, height } = element.getBoundingClientRect();
     return width && height ? { x: x + width / 2, y: y + height / 2 } : null;
   }).toString() + ')(' + JSON.stringify(selector) + ')';
@@ -121,19 +122,41 @@ try {
   await send('Runtime.enable');
   await send('Log.enable');
   await send('Network.enable');
-  await send('Emulation.setDeviceMetricsOverride', { width: 1360, height: 900, deviceScaleFactor: 1, mobile: false });
+  await send('Emulation.setDeviceMetricsOverride', {
+    width: mobileRun ? 390 : 1360, height: mobileRun ? 844 : 900, deviceScaleFactor: 1, mobile: mobileRun,
+  });
   const started = performance.now();
   await send('Page.navigate', { url: origin });
   await click('.hero a[href="#search"]');
+  const exampleQuery = await until(() => evaluate("document.querySelector('#query-form textarea')?.value"), '예시 검색 문장');
   await click('#query-form button[type=submit]');
   await until(() => evaluate("document.querySelectorAll('.data-table tbody tr').length === 3"), '3명 검색 결과');
-  const candidates = await evaluate("[...document.querySelectorAll('.data-table .player-name')].map(el => el.getAttribute('href').split('/')[1])");
+  await until(() => evaluate("document.activeElement.id === 'search-results-heading'"), '검색 결과 제목으로 포커스 이동');
+  const candidates = await evaluate("[...document.querySelectorAll('.data-table .player-name')].map(el => el.dataset.playerId)");
+  const searchViewport = await evaluate("(" + (() => {
+    const firstRow = document.querySelector('.data-table tbody tr');
+    const position = (element) => {
+      const { left, right, top, bottom } = element.getBoundingClientRect();
+      return { left: Math.round(left), right: Math.round(right), top: Math.round(top), bottom: Math.round(bottom) };
+    };
+    return {
+      viewport: [innerWidth, innerHeight],
+      candidate: position(firstRow.querySelector('.player-name')),
+      score: position(firstRow.querySelector('.score')),
+      watch: position(firstRow.querySelector('[data-watch]')),
+      scroll: Math.round(scrollY),
+    };
+  }).toString() + ")()");
+  for (const { left, right, top, bottom } of [searchViewport.candidate, searchViewport.score, searchViewport.watch]) {
+    assert(left >= 0 && right <= searchViewport.viewport[0] && top >= 0 && bottom <= searchViewport.viewport[1]);
+  }
+  await capture(mobileRun ? 'mobile-search.png' : 'desktop-search.png');
   await click('#criteria-form [value=save]');
   await until(() => evaluate("location.hash === '#dashboard'"), '추천 수요 저장');
   const first = performance.now();
   const firstActions = actions;
 
-  await click('nav [data-view=analysis]');
+  await click('[data-next-analysis]');
   await click('[data-demo-analysis]');
   const clip = await until(() => evaluate("(" + (() => {
     const control = document.querySelector('[data-clip-start]');
@@ -153,10 +176,12 @@ try {
   await fill('#video-review-form [name="clip-end"]', '4.15');
   await click('#video-review-form button[type=submit]');
   await until(() => evaluate("document.querySelector('.review')?.innerText.includes('검수 완료')"), '검수 결과 표시');
+  await until(() => evaluate("document.activeElement.id === 'review-complete'"), '검수 완료 상태로 포커스 이동');
+  await capture(mobileRun ? 'mobile-review.png' : 'desktop-review.png');
   const second = performance.now();
   const secondActions = actions - firstActions;
 
-  await click('nav [data-view=mailing]');
+  await click('#review-complete [data-next-report]');
   const correctedReport = await until(() => evaluate('(' + (async () => {
     const row = document.querySelector('.report-list li')?.innerText;
     if (!row?.includes('영상 검수 후 추천 갱신') || !row.includes('테스트 SMTP 수신 완료')) return null;
@@ -179,21 +204,40 @@ try {
   for (const [link] of links) assert.equal(new URL(link).origin, origin);
   assert(correctedReport.visible.includes(origin + '/media/pitching-demo.webm#t=2.7,4.15'));
   assert.equal(correctedReport.receipt, createHash('sha256').update(correctedReport.body).digest('hex'));
-  await capture('desktop-reviewed-mail.png');
+  assert.equal(await evaluate(`document.querySelectorAll('a[href^="#player/"][href*="from=mail"]').length`), 3);
+  assert(await evaluate(`Boolean(document.querySelector('a[href^="/media/"][href*="#t=2.7,4.15"]'))`));
+  await capture(mobileRun ? 'mobile-reviewed-mail.png' : 'desktop-reviewed-mail.png');
+
+  await click('a[href^="#player/p01"][href*="from=mail"]');
+  await until(() => evaluate("document.querySelector('.profile-basis')?.innerText.includes('메일 리포트 기준')"), '리포트 기준의 선수 상세');
+  await click('nav [data-view=search]');
+  await fill('#query-form textarea', '고교 우완 투수 중 투구 동작 일관성을 우선해서 32명 추천해 주세요.');
+  await click('#query-form button[type=submit]');
+  await until(() => evaluate("document.querySelector('.data-table tbody tr') && [...document.querySelectorAll('.data-table tbody tr')].find(row => row.querySelector('[data-player-id=p01]'))?.querySelector('.score')?.innerText.includes('미측정')"), '일회성 검색 결과 미측정');
+  await click('nav [data-view=dashboard]');
+  await until(() => evaluate("document.querySelector('.hero') !== null"), '저장 조건 대시보드');
+  const savedScore = await evaluate("[...document.querySelectorAll('.data-table tbody tr')].find(row => row.querySelector('[data-player-id=p01]'))?.querySelector('.score')?.innerText");
+  assert.match(savedScore, /\d+점/);
+  await click('.data-table a[data-player-id="p01"]');
+  await until(() => evaluate("document.querySelector('.profile-basis')?.innerText.includes('저장한 추천 조건 기준')"), '저장 조건 기준의 선수 상세');
+  assert.equal(await evaluate("document.querySelector('#view section .score')?.innerText.replace(/\\s/g, '')"), savedScore.replace(/\s/g, ''));
 
   await click('nav [data-view=dashboard]');
   await click('.data-table [data-watch="p01"]');
   await click('nav [data-view=watchlist]');
-  await until(() => evaluate("Boolean(document.querySelector('.data-table a[href=\"#player/p01\"]'))"), '관심 선수 저장');
-  await click('.data-table a[href="#player/p01"]');
+  await until(() => evaluate("document.querySelector('.page-heading')?.textContent === '관심 선수' && Boolean(document.querySelector('.data-table a[data-player-id=p01]'))"), '관심 선수 저장');
+  await click('.data-table a[data-player-id="p01"]');
   await until(() => evaluate("document.querySelector('#view')?.innerText.includes('시즌 경기 기록')"), '선수 상세');
   await click('nav [data-view=search]');
+  await fill('#query-form textarea', exampleQuery);
+  await click('#query-form button[type=submit]');
+  await until(() => evaluate("document.querySelectorAll('.data-table tbody tr').length === 3"), '예시 조건 재실행');
   await click('[data-share-search]');
   const shareUrl = await until(() => evaluate("document.querySelector('#shared-link input')?.value"), '조건 공유 링크');
   await send('Network.clearBrowserCookies');
   await send('Page.navigate', { url: 'about:blank' });
   await send('Page.navigate', { url: shareUrl });
-  await until(() => evaluate("document.querySelectorAll('.data-table tbody tr').length === 3 && document.querySelector('#criteria-form')?.innerText.includes('공유된 고교 투수 검색 조건')"), '별도 세션에서 공유 조건 재실행');
+  await until(() => evaluate("document.querySelectorAll('.data-table tbody tr').length === 3 && document.querySelector('#query-form textarea')?.value === '공유된 고교 투수 검색 조건'"), '별도 세션에서 공유 조건 재실행');
   assert(await evaluate("fetch('/api/state').then(r => r.json()).then(s => s.reports.length === 0 && s.watchlist.length === 0)"));
 
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
@@ -210,7 +254,8 @@ try {
     totalMs: Math.round(third - started), actions: [firstActions, secondActions, thirdActions],
     candidates, clip, playbackStart: startedAt.time, playbackEnd: stoppedAt.time,
     correctedReceipt: correctedReport.receipt,
-    correctedClip: [2.7, 4.15], sharedSearch: true, watchlistAndProfile: true, mobile, exceptions, consoleErrors, loadErrors,
+    correctedClip: [2.7, 4.15], sharedSearch: true, watchlistAndProfile: true,
+    savedScoreRetained: true, clickableEvidence: true, searchViewport, mobile, exceptions, consoleErrors, loadErrors,
   }, null, 2));
 } finally {
   browser?.close();

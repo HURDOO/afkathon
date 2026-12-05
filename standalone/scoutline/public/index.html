@@ -4,10 +4,11 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#13262a">
-    <meta name="description" content="고교 투수의 경기 기록과 영상 근거를 한곳에서 검토하는 야구 스카우팅 워크스페이스">
+    <meta name="description" content="경기 기록과 투구 영상으로 고교 투수를 찾는 스카우팅 도구">
     <title>Scoutline · 야구 스카우팅</title>
     <link rel="icon" href="data:,">
     <link rel="stylesheet" href="/styles.css">
+    <link rel="stylesheet" href="/mail-ux.css">
     <script type="module" src="/app.js"></script>
   </head>
   <body>
@@ -40,24 +41,19 @@
         </nav>
         <div class="sidebar-footer">
           <span class="workspace-mark" aria-hidden="true">AF</span>
-          <div><strong>AFKATHON</strong><small>스카우트 워크스페이스</small></div>
+          <strong>AFKATHON</strong>
         </div>
       </aside>
       <div class="content-shell">
         <header class="topbar">
           <div class="topbar-inner">
-            <div class="topbar-location">
-              <span class="topbar-section">워크스페이스</span>
-              <span class="topbar-separator" aria-hidden="true">/</span>
-              <span id="page-title">대시보드</span>
-              <span id="page-context"></span>
-            </div>
-            <span class="demo-chip"><span aria-hidden="true"></span>데모 워크스페이스</span>
+            <span id="page-title" class="topbar-location">대시보드</span>
+            <span class="demo-chip"><span aria-hidden="true"></span>시연 모드</span>
           </div>
         </header>
         <main id="view" class="view" tabindex="-1">
-          <p class="loading" role="status">스카우팅 데이터를 불러오는 중입니다.</p>
-          <noscript><p class="notice">워크스페이스를 이용하려면 브라우저에서 JavaScript를 켜 주세요.</p></noscript>
+          <p class="loading" role="status">불러오는 중…</p>
+          <noscript><p class="notice">브라우저에서 JavaScript를 켜 주세요.</p></noscript>
         </main>
       </div>
     </div>

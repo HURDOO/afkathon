@@ -1,5 +1,5 @@
 const DEMO_PLAYER = 'p01';
-const EXAMPLE = '고교 2학년 이하의 우완 투수 중 제구력과 탈삼진 능력이 우수하고 안정적인 투구폼을 가진 투수 3명을 추천해 주세요.';
+const EXAMPLE = '제구력·탈삼진·투구폼이 좋은 고교 2학년 이하 우완 투수 3명';
 const ALTERNATIVES = ['1학년 좌완 투수 중 탈삼진율이 높은 선수', '볼넷 비율 7% 이하, 탈삼진 50개 이상인 우완 투수'];
 const TITLES = { dashboard: '대시보드', search: '선수 탐색', player: '선수 상세', analysis: '영상 분석', watchlist: '관심 선수', mailing: '추천 메일' };
 const MAIL_STATUS = { preview: '미리보기', queued: '전송 대기', sending: '전송 중', sent: 'SMTP 전달 완료', failed: '발송 실패', uncertain: '전송 결과 확인 필요', superseded: '새 리포트로 교체됨' };
@@ -18,14 +18,23 @@ let errorMessage = '';
 let toastTimer;
 let mailTimer;
 let analysisInfo = null;
+const reviewFeedback = new Map();
 let analysisModule;
 let demoPlaybackUrl;
+let uploadPlayer = DEMO_PLAYER;
 let reviewDraft;
 let shareLink = '';
+let focusAfterNavigation;
 
 const escape = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const handLabel = (hand) => ({ right: '우완', left: '좌완' })[hand] || '전체';
-const playerLink = (id) => `#player/${encodeURIComponent(id)}`;
+function playerLink(id, source, ref) {
+  const path = `#player/${encodeURIComponent(id)}`;
+  if (!source) return path;
+  const parameters = new URLSearchParams({ from: source });
+  if (ref) parameters.set('ref', ref);
+  return `${path}?${parameters}`;
+}
 const date = (value) => value ? new Intl.DateTimeFormat('ko-KR', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Seoul' }).format(new Date(value)) : '';
 const number = (value, digits = 0) => typeof value === 'number' ? value.toFixed(digits) : '–';
 const timestamp = (value) => `${String(Math.floor(value / 60)).padStart(2, '0')}:${(value % 60).toFixed(2).padStart(5, '0')}`;
@@ -36,8 +45,9 @@ const reportTitle = (report) => ({
 })[report.trigger];
 
 function route() {
-  const [page, id] = location.hash.slice(1).split('/');
-  return [page in TITLES ? page : 'dashboard', id];
+  const [pathname, search] = location.hash.slice(1).split('?');
+  const [page, id] = pathname.split('/');
+  return [Object.hasOwn(TITLES, page) ? page : 'dashboard', id, new URLSearchParams(search)];
 }
 
 async function api(url, options = {}) {
@@ -48,7 +58,7 @@ async function api(url, options = {}) {
   }
   const response = await fetch(url, request);
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error || '요청을 처리하는 중 문제가 발생했습니다.');
+  if (!response.ok) throw new Error(data.error || '요청을 처리할 수 없습니다.');
   return data;
 }
 
@@ -70,7 +80,7 @@ function updateModel(next) {
           const focusedInSettings = view.querySelector('#mail-settings')?.contains(document.activeElement);
           if (!focusedInSettings) render();
           else if (previousReports.some((report, index) => model.reports[index]?.status !== report.status)) {
-            announce('메일 발송 상태가 갱신되었습니다.');
+            announce('메일 상태가 바뀌었습니다.');
           }
         }
       } catch (error) {
@@ -88,20 +98,20 @@ function link(label, href, style = 'secondary') {
   return `<a class="btn btn-${style}" href="${href}">${label}</a>`;
 }
 
-function pageIntro(title, description, action = '') {
-  return `<header class="page-intro"><div><h1 class="page-heading">${title}</h1><p class="page-description">${description}</p></div>${action}</header>`;
+function pageIntro(title, description = '', action = '') {
+  return `<header class="page-intro"><div><h1 class="page-heading">${title}</h1>${description ? `<p class="page-description">${description}</p>` : ''}</div>${action}</header>`;
 }
 
 function section(title, description = '', action = '') {
   return `<header class="section-head"><div><h2 class="section-title">${title}</h2>${description ? `<p class="section-caption">${description}</p>` : ''}</div>${action}</header>`;
 }
 
-function empty(title, description, action = '') {
-  return `<div class="empty-state"><strong>${title}</strong><p>${description}</p>${action}</div>`;
+function empty(title, description = '', action = '') {
+  return `<div class="empty-state"><strong>${title}</strong>${description ? `<p>${description}</p>` : ''}${action}</div>`;
 }
 
 function errors() {
-  return errorMessage ? `<p class="error" role="alert">${escape(errorMessage)}</p>` : '';
+  return errorMessage ? `<p class="error" role="alert" tabindex="-1">${escape(errorMessage)}</p>` : '';
 }
 
 function watchButton(player) {
@@ -114,24 +124,49 @@ function avatar(player) {
   return `<span class="player-avatar avatar-${(player.number || 0) % 4}" aria-hidden="true">${escape(String(player.number ?? '–').padStart(2, '0'))}</span>`;
 }
 
+function listedPlayerLink(id) {
+  const [page] = route();
+  if (page === 'dashboard') {
+    const demand = activeDemand();
+    return demand ? playerLink(id, 'demand', demand.id) : playerLink(id, 'example');
+  }
+  return playerLink(id, page);
+}
+
 function playerTable(rows, scored = true) {
   return `<div class="table-wrap"><table class="data-table"><thead><tr>
     <th scope="col">선수</th><th scope="col">유형</th><th scope="col">ERA</th><th scope="col">탈삼진율</th><th scope="col">볼넷 비율</th>
     ${scored ? '<th scope="col">조건 적합도</th>' : '<th scope="col">영상 분석</th>'}<th scope="col"><span class="visually-hidden">관심 선수</span></th>
     </tr></thead><tbody>${rows.map(({ player, score, coverage }) => `<tr>
-    <td><div class="player-cell">${avatar(player)}<div><a class="player-name" href="${playerLink(player.id)}">${escape(player.name)}</a><small>${escape(player.school)} · ${player.grade}학년</small></div></div></td>
+    <td><div class="player-cell">${avatar(player)}<div><a class="player-name" data-player-id="${escape(player.id)}" href="${listedPlayerLink(player.id)}">${escape(player.name)}</a><small>${escape(player.school)} · ${player.grade}학년</small></div></div></td>
     <td><span class="badge badge-muted">${handLabel(player.hand)} 투수</span></td>
     <td>${number(player.records.era, 2)}</td><td>${number(player.records.strikeoutRate, 1)}%</td><td>${number(player.records.walkRate, 1)}%</td>
     <td>${scored ? `<span class="score">${score === null ? '미측정' : `${score}<small>점</small>`}</span>${coverage === null ? '' : `<small class="table-note">근거 ${coverage}%</small>`}` : player.analysis ? '<span class="badge badge-green">분석 완료</span>' : '<span class="muted">영상 없음</span>'}</td>
     <td class="table-actions">${watchButton(player)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
-function statCard(label, value, suffix, meta, icon, flavor) {
-  return `<article class="stat-card"><span class="stat-icon ${flavor}" aria-hidden="true">${icon}</span><p class="stat-label">${label}</p><p class="stat-value">${value}<small>${suffix}</small></p><p class="stat-meta">${meta}</p></article>`;
+function statCard(label, value, suffix, icon, flavor) {
+  return `<article class="stat-card"><span class="stat-icon ${flavor}" aria-hidden="true">${icon}</span><p class="stat-label">${label}</p><p class="stat-value">${value}<small>${suffix}</small></p></article>`;
 }
 
 function activeDemand() {
   return model.demands.find(({ id }) => id === model.activeDemandId);
+}
+
+function newReports(before, trigger) {
+  const created = model.reports.filter((report) => report.trigger === trigger && !before.has(report.id));
+  const primary = created.find(({ demandId }) => demandId === model.activeDemandId) || created[0];
+  return { count: created.length, reportId: primary?.id };
+}
+
+function flowNotice(id, title, description, action = '') {
+  return `<div id="${id}" class="notice flow-notice" tabindex="-1">
+    <div><strong>${title}</strong><p>${description}</p></div>${action}
+  </div>`;
+}
+
+function saveDemandLink() {
+  return link('선수 탐색', '#search');
 }
 
 function selectionCount(requested, eligible) {
@@ -152,29 +187,30 @@ function dashboard() {
   return `
     <section class="hero">
       <div class="hero-content">
-        <p class="hero-kicker"><span aria-hidden="true"></span>고교 투수 스카우팅</p>
-        <h1 class="hero-title">다음 마운드를<br>지킬 선수를 찾으세요.</h1>
-        <p class="hero-copy">원하는 투수 유형을 입력하고, 경기 기록과 투구 영상으로 추천 근거를 확인하세요.</p>
-        <div class="hero-actions">${link('예시 데이터로 체험하기 <span aria-hidden="true">↗</span>', '#search', 'primary')}${link('데모 영상 분석', '#analysis', 'secondary')}</div>
+        <h1 class="hero-title">고교 투수 스카우팅</h1>
+        ${demand ? '<p id="saved-demand-status" class="hero-flow-status" tabindex="-1">추천 조건 저장됨</p>' : '<p class="hero-copy">경기 기록과 투구 영상으로 후보를 찾으세요.</p>'}
+        <div class="hero-actions">${demand
+          ? `<a class="btn btn-primary" href="#analysis" data-next-analysis>시연 영상 분석</a>${link('선수 탐색', '#search', 'secondary')}`
+          : `${link('예시 데이터로 체험하기', '#search', 'primary')}${link('시연 영상 분석', '#analysis', 'secondary')}`}</div>
       </div>
       <div class="field-art" aria-hidden="true"><span class="field-grid"></span><span class="field-diamond"></span><span class="field-base field-base-1"></span><span class="field-base field-base-2"></span><span class="field-base field-base-3"></span><span class="field-mound"></span><span class="field-trajectory"></span><span class="field-point field-point-1"></span><span class="field-point field-point-2"></span></div>
     </section>
     <section class="stats-grid" aria-label="스카우팅 현황">
-      ${statCard('선수 데이터', model.players.length, '명', '가상 고교 투수', '◎', 'stat-green')}
-      ${statCard('등록 수요', model.demands.length, '건', '저장된 추천 조건', '◫', 'stat-blue')}
-      ${statCard('영상 분석 완료', analyses.length, '건', '근거 영상이 있는 선수', '▷', 'stat-purple')}
-      ${statCard('관심 선수', model.watchlist.length, '명', '저장한 후보', '☆', 'stat-gold')}
+      ${statCard('가상 투수', model.players.length, '명', '◎', 'stat-green')}
+      ${statCard('추천 조건', model.demands.length, '건', '◫', 'stat-blue')}
+      ${statCard('영상 분석 완료', analyses.length, '건', '▷', 'stat-purple')}
+      ${statCard('관심 선수', model.watchlist.length, '명', '☆', 'stat-gold')}
     </section>
-    ${section(demand ? '맞춤 추천 선수' : '맞춤 추천 미리보기', demand ? [escape(demand.query), recommendationSummary].filter(Boolean).join(' · ') : '고교 2학년 이하 우완 투수 · 제구력과 탈삼진 능력 중심', link('선수 탐색 →', '#search', 'ghost'))}
-    <section class="panel panel-table">${displayedPlayers.length ? playerTable(displayedPlayers) : empty(emptySelection(requested), '선수 탐색에서 추천 인원과 필수 조건을 조정할 수 있습니다.', link('조건 조정', '#search'))}</section>
+    ${section(demand ? '맞춤 추천' : '추천 예시', demand ? [escape(demand.query), recommendationSummary].filter(Boolean).join(' · ') : '고교 1~2학년 · 우완 · 3명', link('선수 탐색', '#search', 'ghost'))}
+    <section class="panel panel-table">${displayedPlayers.length ? playerTable(displayedPlayers) : empty(emptySelection(requested), '', link('조건 수정', '#search'))}</section>
     <div class="panels-grid">
       <section class="panel stack">
-        ${section('등록 수요', '', link('수요 등록', '#search', 'ghost'))}
-        ${model.demands.length ? `<ul class="activity-list">${model.demands.map((item) => `<li class="activity-item"><span>${escape(item.query)}</span>${item.id === demand?.id ? '<span class="badge badge-green">현재 적용</span>' : button('보기', `type="button" data-demand="${item.id}"`, 'ghost')}</li>`).join('')}</ul>` : empty('저장된 수요가 없습니다.', '검색 결과에서 조건을 저장하면 영상 분석이 끝날 때마다 후보를 다시 평가합니다.')}
+        ${section('저장한 추천 조건', '', link('조건 추가', '#search', 'ghost'))}
+        ${model.demands.length ? `<ul class="activity-list">${model.demands.map((item) => `<li class="activity-item"><span>${escape(item.query)}</span>${item.id === demand?.id ? '<span class="badge badge-green">적용 중</span>' : button('적용', `type="button" data-demand="${item.id}"`, 'ghost')}</li>`).join('')}</ul>` : empty('저장한 조건이 없습니다.')}
       </section>
       <section class="panel stack">
-        ${section('최근 추천 활동', '', link('메일 기록', '#mailing', 'ghost'))}
-        ${model.reports.length ? `<ul class="activity-list">${model.reports.slice(0, 4).map((report) => `<li class="activity-item"><a href="#mailing/${report.id}">${reportTitle(report)}<small>${date(report.createdAt)}</small></a><span class="badge badge-muted">${mailStatus(report)}</span></li>`).join('')}</ul>` : empty('아직 추천 기록이 없습니다.', '수요를 저장하면 첫 추천 리포트가 생성됩니다.')}
+        ${section('최근 추천 리포트', '', link('메일 기록', '#mailing', 'ghost'))}
+        ${model.reports.length ? `<ul class="activity-list">${model.reports.slice(0, 4).map((report) => `<li class="activity-item"><a href="#mailing/${report.id}">${reportTitle(report)}<small>${date(report.createdAt)}</small></a><span class="badge badge-muted">${mailStatus(report)}</span></li>`).join('')}</ul>` : empty('추천 리포트가 없습니다.')}
       </section>
     </div>`;
 }
@@ -183,20 +219,16 @@ const ratingFields = [['control', '제구력'], ['strikeouts', '탈삼진 능력
 const filterFields = [['minStrikeouts', '최소 탈삼진 (개)', 300], ['minStrikeoutRate', '최소 탈삼진율 (%)', 100], ['maxWalkRate', '최대 볼넷 비율 (%)', 100], ['maxEra', '최대 ERA', 99], ['minInnings', '최소 투구 이닝', 300]];
 
 function numericField(name, label, value, max = 100) {
-  return `<label class="field"><span class="field-label">${label}</span><input type="number" name="${name}" min="0" max="${max}" step="any" value="${escape(value)}" placeholder="${value === undefined ? '제한 없음' : escape(label)}"></label>`;
+  return `<label class="field"><span class="field-label">${label}</span><input type="number" name="${name}" min="0" max="${max}" step="any" value="${escape(value)}" placeholder="${value === undefined ? '제한 없음' : '값 입력'}"></label>`;
 }
 
 function choiceField(name, label, selected, choices) {
   return `<fieldset class="choice-field">
     <legend class="field-label">${label}</legend>
     <div class="choice-buttons">${choices.map(([value, caption]) => button(
-      caption, `type="button" name="${name}" value="${value}" data-choice aria-pressed="${value === selected}"`, 'small',
+      caption, `type="button" name="${name}" value="${value}" data-choice aria-pressed="${value === selected}"`, 'sm',
     )).join('')}</div>
   </fieldset>`;
-}
-
-function formToggle(name, label, enabled) {
-  return button(label, `type="button" name="${name}" data-form-toggle aria-pressed="${Boolean(enabled)}"`, 'secondary');
 }
 
 function formData(form) {
@@ -209,49 +241,73 @@ function formData(form) {
 function criteriaEditor(conditions) {
   const unsupported = [
     conditions.unsupportedPosition ? '투수 외 포지션' : '',
-    conditions.unsupportedLevel ? '고교 이외 학령 또는 지원하지 않는 학년' : '',
+    conditions.unsupportedLevel ? '고교 외 학령·학년' : '',
     ...(conditions.unavailableMetrics || []),
   ].filter(Boolean);
-  const extraFilters = filterFields.some(([key]) => conditions[key] !== undefined);
-  const grades = [1, 2, 3].map((grade) => [grade, `${grade}학년`]);
-  return `<form class="panel stack" id="criteria-form">
-    ${section('검색 조건', `해석한 문장 · ${escape(interpretedQuery)}`)}
-    ${unsupported.length ? `<div class="inline-actions notice"><span>${escape(unsupported.join(', '))} 조건은 지원하지 않습니다.</span>${formToggle('clearUnsupported', '지원하지 않는 조건 제외', false)}</div>` : ''}
-    <div class="form-grid grid-3">
-      ${choiceField('gradeMin', '최소 학년', conditions.gradeMin, grades)}
-      ${choiceField('gradeMax', '최대 학년', conditions.gradeMax, grades)}
-      ${choiceField('hand', '투구 손', conditions.hand, ['any', 'right', 'left'].map((hand) => [hand, handLabel(hand)]))}
+  return `<details class="panel search-criteria" ${unsupported.length ? 'open' : ''}>
+    <summary>상세 조건</summary>
+    <div class="search-criteria-fields stack">
+      ${unsupported.length ? `<div class="inline-actions notice"><span>${escape(unsupported.join(', '))} 조건은 지원하지 않습니다.</span>${button('지원 조건 제외', 'type="button" name="clearUnsupported" value="true" data-form-toggle aria-pressed="false"', 'secondary')}</div>` : ''}
+      <div class="form-grid">
+        ${choiceField('gradeMin', '최소 학년', conditions.gradeMin, [1, 2, 3].map((grade) => [grade, `${grade}학년`]))}
+        ${choiceField('gradeMax', '최대 학년', conditions.gradeMax, [1, 2, 3].map((grade) => [grade, `${grade}학년`]))}
+        ${choiceField('hand', '투구 손', conditions.hand, ['any', 'right', 'left'].map((hand) => [hand, handLabel(hand)]))}
+      </div>
+      <label class="field"><span class="field-label">추천 인원</span><input type="number" name="maxResults" min="0" step="1" placeholder="제한 없음" value="${escape(conditions.maxResults)}"></label>
+      <fieldset class="form-grid">
+        <legend>선호 조건 가중치</legend>
+        ${ratingFields.map(([key, label]) => numericField(key, label, conditions.weights[key])).join('')}
+      </fieldset>
+      <fieldset class="form-grid">
+        <legend>경기 기록 조건</legend>
+        ${filterFields.map(([key, label, max]) => numericField(key, label, conditions[key], max)).join('')}
+      </fieldset>
+      <p class="muted">근거 비율은 기록·영상으로 확인된 항목의 가중치 비중입니다.</p>
+      <div class="inline-actions">${button('조건 적용', 'type="submit" name="intent" value="apply"', 'secondary')}</div>
     </div>
-    <label class="field"><span class="field-label">추천 인원</span><input type="number" name="maxResults" min="0" step="1" placeholder="제한 없음" value="${escape(conditions.maxResults)}"></label>
-    <div class="form-grid grid-3">${ratingFields.map(([key, label]) => numericField(key, `${label} 가중치`, conditions.weights[key])).join('')}</div>
-    <div class="stack record-filters">
-      ${button('경기 기록 조건', `type="button" data-toggle-filters aria-controls="record-filters" aria-expanded="${extraFilters}"`, 'ghost')}
-      <div id="record-filters" class="form-grid grid-3 filters-form" ${extraFilters ? '' : 'hidden'}>${filterFields.map(([key, label, max]) => numericField(key, label, conditions[key], max)).join('')}</div>
-    </div>
-    <div class="inline-actions">
-      ${button('조건 적용', 'type="submit" name="intent" value="apply"', 'secondary')}
-      ${button('추천 수요 저장', 'type="submit" name="intent" value="save"')}
-      ${button('조건 공유', 'type="button" data-share-search', 'ghost')}
-    </div>
-    <label class="field" id="shared-link" hidden><span class="field-label">검색 조건 링크</span><input readonly placeholder="공유할 검색 조건 링크"></label>
-  </form>`;
+  </details>`;
 }
 
 function searchPage() {
+  const grade = criteria && (criteria.gradeMin === criteria.gradeMax
+    ? `${criteria.gradeMin}학년` : `${criteria.gradeMin}~${criteria.gradeMax}학년`);
   return `
-    ${pageIntro('선수 탐색', '찾고 싶은 투수의 조건을 문장으로 입력하세요. 원하는 조건을 수정한 뒤 추천 수요로 저장할 수 있습니다.')}
-    <form id="query-form" class="panel stack">
-      <label class="field"><span class="field-label">어떤 투수를 찾고 있나요?</span><textarea name="query" rows="3" maxlength="500" required placeholder="${escape(EXAMPLE)}">${escape(query)}</textarea></label>
-      <div class="inline-actions">${button(busy === 'query' ? '조건 해석 중…' : '조건 해석 및 검색', 'type="submit"')} ${button('예시 적용', 'type="button" data-example="default"', 'ghost')}</div>
-      <div class="inline-actions examples">${ALTERNATIVES.map((example, index) => button(escape(example), `type="button" data-example="${index}"`, 'ghost')).join('')}</div>
+    ${pageIntro('선수 탐색')}
+    <form id="query-form" class="panel stack search-query">
+      <label class="field"><span class="field-label">검색 조건</span><textarea name="query" rows="2" maxlength="500" required placeholder="예: 고교 2학년 이하 우완 투수 3명">${escape(query)}</textarea></label>
+      <div class="inline-actions">${button(busy === 'query' ? '검색 중…' : '검색', 'type="submit"')}</div>
+      <details class="search-examples"><summary>검색 예시</summary><div class="inline-actions examples">${button('기본 예시', 'type="button" data-example="default"', 'ghost')}${ALTERNATIVES.map((example, index) => button(escape(example), `type="button" data-example="${index}"`, 'ghost')).join('')}</div></details>
     </form>
     ${errors()}
-    ${criteria ? criteriaEditor(criteria) : ''}
-    ${criteria ? `<section class="stack">
-      ${section(`검색 결과 <span class="result-count">${results.length}명</span>`, [selectionCount(criteria.maxResults, eligibleCount), '조건 적합도는 측정된 근거를 사용합니다. 근거 비율은 선호 가중치 중 측정값이 있는 비율입니다.'].filter(Boolean).join(' · '))}
-      <div class="panel panel-table">${results.length ? playerTable(results) : empty(emptySelection(criteria.maxResults), '검색 조건을 수정하고 다시 적용해 주세요.')}</div>
-    </section>` : ''}`;
+    ${criteria ? `<form id="criteria-form" class="stack search-results" aria-labelledby="search-results-heading">
+      <header class="search-results-head">
+        <div>
+          <h2 class="section-title" id="search-results-heading" tabindex="-1">검색 결과 <span class="result-count">${results.length}명</span></h2>
+          <p class="section-caption">고교 ${grade} · ${criteria.hand === 'any' ? '투구 손 전체' : handLabel(criteria.hand)}${criteria.maxResults == null ? '' : ` · ${selectionCount(criteria.maxResults, eligibleCount)}`}</p>
+        </div>
+        <div class="inline-actions search-results-actions">
+          ${button('조건 저장', 'type="submit" name="intent" value="save"')}
+          ${button('조건 공유', 'type="button" data-share-search', 'ghost')}
+        </div>
+      </header>
+      <label class="field" id="shared-link" hidden><span class="field-label">검색 조건 링크</span><input readonly placeholder="조건 링크"></label>
+      <div class="panel panel-table">${results.length ? playerTable(results) : empty(emptySelection(criteria.maxResults), '상세 조건을 수정해 보세요.')}</div>
+      ${criteriaEditor(criteria)}
+    </form>` : ''}`;
 }
+
+view.addEventListener('invalid', ({ target }) => {
+  const details = target.closest('#criteria-form .search-criteria');
+  if (details) details.open = true;
+}, true);
+
+view.addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter' || event.isComposing || !event.target.matches('#criteria-form input')) return;
+  event.preventDefault();
+  if (event.target.readOnly) return;
+  const form = event.target.form;
+  form.requestSubmit(form.querySelector('[value="apply"]'));
+});
 
 function metric(label, value, unit = '') {
   return `<div class="metric"><dt>${label}</dt><dd>${value}<small>${unit}</small></dd></div>`;
@@ -262,50 +318,60 @@ function reviewForm(player, analysis) {
   if (!original) return '';
   const draft = reviewDraft?.playerId === player.id && reviewDraft.analysisRevision === original.revision ? reviewDraft : null;
   const review = analysis.review;
+  const feedback = reviewFeedback.get(player.id);
+  const reportId = feedback?.revision === review?.revision ? feedback?.reportId : undefined;
   const edits = draft || review;
-  const label = review ? '검수 다시 열기' : '영상 근거 검수';
+  const label = review ? '검수 수정' : '검수하기';
   return `<div class="stack review">
     <div class="inline-actions">
       <span class="badge ${review ? 'badge-green' : 'badge-amber'}">${review ? '검수 완료' : '검수 대기'}</span>
       ${button(label, `type="button" data-review-toggle aria-controls="video-review" aria-expanded="${Boolean(draft)}"`, 'secondary')}
     </div>
+    ${review ? flowNotice('review-complete', '검수 결과',
+      reportId
+        ? '리포트를 갱신했습니다.'
+        : activeDemand()
+          ? '선수 프로필에 반영했습니다.'
+          : '리포트를 받으려면 추천 조건을 저장하세요.',
+      reportId ? `<a class="btn btn-primary" href="#mailing/${encodeURIComponent(reportId)}" data-next-report>리포트 보기</a>`
+        : activeDemand() ? '' : saveDemandLink()) : ''}
     ${review ? `<p class="muted">${date(review.reviewedAt)} · 채택 ${analysis.clips.length}구간 · 제외 ${review.excludedCount}구간</p>` : ''}
-    ${review?.note ? `<p class="notice"><strong>스카우트 검수 메모</strong> · ${escape(review.note)}</p>` : ''}
+    ${review?.note ? `<p class="notice"><strong>검수 메모</strong> · ${escape(review.note)}</p>` : ''}
     <section id="video-review" class="stack" ${draft ? '' : 'hidden'}>
       <form id="video-review-form" class="stack" data-player-id="${escape(player.id)}" data-analysis-revision="${escape(original.revision)}" data-review-revision="${escape(review?.revision)}">
-        <p class="muted">AI 원본을 재생한 뒤 구간을 수정하거나 제외하세요. 저장하면 해당 선수의 추천 근거와 리포트에 반영됩니다.</p>
+        <p class="muted">원본을 확인하고 구간을 수정하거나 제외하세요.</p>
         ${original.clips.map((clip, index) => {
           const candidate = edits?.clips[index] ?? { ...clip, active: true };
           return `<fieldset class="stack" data-review-clip>
             <legend>투구 구간 ${index + 1}</legend>
             <div class="inline-actions">
               <span class="muted">AI 원본 ${timestamp(clip.start)} – ${timestamp(clip.end)}</span>
-              ${button('AI 원본 재생', `type="button" data-clip-start="${clip.start}" data-clip-end="${clip.end}"`, 'ghost')}
+              ${button('원본 재생', `type="button" data-clip-start="${clip.start}" data-clip-end="${clip.end}"`, 'ghost')}
             </div>
             <div class="form-grid">
               <label class="field"><span class="field-label">시작(초)</span><input name="clip-start" type="number" step="0.01" min="0" max="${original.duration}" value="${candidate.start}" placeholder="시작 초" required ${candidate.active ? '' : 'disabled'}></label>
               <label class="field"><span class="field-label">종료(초)</span><input name="clip-end" type="number" step="0.01" min="0.01" max="${original.duration}" value="${candidate.end}" placeholder="종료 초" required ${candidate.active ? '' : 'disabled'}></label>
             </div>
-            ${formToggle('clip-excluded', '추천 근거에서 제외', !candidate.active)}
+            ${button(candidate.active ? '근거에서 제외' : '제외 해제', `type="button" data-clip-toggle aria-pressed="${!candidate.active}"`, 'ghost')}
           </fieldset>`;
         }).join('')}
-        ${original.clips.length ? '' : '<p class="muted">AI가 찾은 구간이 없습니다. 영상 확인 결과를 메모로 남길 수 있습니다.</p>'}
-        <label class="field"><span class="field-label">스카우트 메모</span><textarea name="note" maxlength="600" rows="2" placeholder="보정하거나 제외한 이유를 입력하세요">${escape(edits?.note)}</textarea></label>
-        <div class="inline-actions">${button('검수 확정 및 반영', 'type="submit"')}</div>
+        ${original.clips.length ? '' : '<p class="muted">AI가 찾은 구간이 없습니다. 확인 내용을 메모에 남길 수 있습니다.</p>'}
+        <label class="field"><span class="field-label">검수 메모</span><textarea name="note" maxlength="600" rows="2" placeholder="검수 메모">${escape(edits?.note)}</textarea></label>
+        <div class="inline-actions">${button('검수 저장', 'type="submit"')}</div>
       </form>
     </section>
   </div>`;
 }
 
 function evidence(player, analysis) {
-  if (!analysis) return empty('분석 영상이 없습니다.', '투구 영상을 분석하면 원본 영상에서 근거 장면을 재생할 수 있습니다.', link('영상 분석', `#analysis/${player.id}`));
+  if (!analysis) return empty('분석 영상이 없습니다.', '분석 후 원본에서 투구 구간을 재생할 수 있습니다.', link('영상 분석', `#analysis/${player.id}`));
   const video = analysis.video;
   return `<div class="stack" data-video-evidence>
-    ${video.demo ? '<p class="notice">공개 시연 영상입니다. 영상 속 투수와 샘플 프로필의 선수는 별개입니다.</p>' : ''}
+    ${video.demo ? '<p class="notice">공개 영상 속 실제 투수와 가상 프로필은 별개입니다.</p>' : ''}
     <div class="grid-2 evidence-grid">
       <div class="stack">
         <video class="video-player" id="evidence-video" controls playsinline preload="metadata" src="${escape(video.demo && demoPlaybackUrl ? demoPlaybackUrl : video.url)}"></video>
-        <div><strong>${escape(video.title)}</strong>${video.credit ? `<p class="muted">${escape(video.credit)} · ${escape(video.license)} ${video.sourceUrl ? `· <a href="${escape(video.sourceUrl)}" rel="noreferrer">원본 출처</a>` : ''}</p>` : ''}</div>
+        <div><strong>${escape(video.title)}</strong>${video.credit ? `<p class="muted">${escape(video.credit)} · ${escape(video.license)} ${video.sourceUrl ? `· <a href="${escape(video.sourceUrl)}">원본 출처</a>` : ''}</p>` : ''}</div>
       </div>
       <div class="stack">
         <div><span class="badge badge-green">${escape(analysis.method)}</span><p>${escape(analysis.summary)}</p></div>
@@ -314,101 +380,243 @@ function evidence(player, analysis) {
         <dl class="metric-grid">${metric('동작 일관성', analysis.mechanicsScore === null ? '미측정' : analysis.mechanicsScore, analysis.mechanicsScore === null ? '' : '/100')}</dl>
       </div>
     </div>
-    ${analysis.limitations.length ? `<div class="notice"><strong>분석 한계</strong><ul class="reason-list">${analysis.limitations.map((limitation) => `<li>${escape(limitation)}</li>`).join('')}</ul></div>` : ''}
     ${reviewForm(player, analysis)}
+    ${analysis.limitations.length ? `<div class="notice"><strong>분석 한계</strong><ul class="reason-list">${analysis.limitations.map((limitation) => `<li>${escape(limitation)}</li>`).join('')}</ul></div>` : ''}
   </div>`;
 }
 
-function playerPage(id) {
+function profileBasis(id, parameters) {
+  const source = parameters.get('from');
+  const ref = parameters.get('ref');
+  const demand = activeDemand();
+  const matchPlayer = (rows) => rows.find((item) => item.player.id === id);
+  const saved = {
+    label: '저장한 추천 조건 기준', query: demand?.query, match: matchPlayer(model.recommendations),
+    back: '맞춤 추천으로', href: '#dashboard',
+  };
+  const searched = {
+    label: '이번 검색 기준', query: interpretedQuery, match: matchPlayer(results),
+    back: '검색 결과로', href: '#search',
+  };
+  const sample = {
+    label: '예시 추천 기준', query: EXAMPLE, match: matchPlayer(exampleResults),
+    back: '추천 예시로', href: '#dashboard',
+  };
+
+  if (source === 'search') return searched;
+  if (source === 'example') return sample;
+  if (source === 'demand') {
+    if (!ref || ref === demand?.id) return saved;
+    return { ...saved, match: undefined, query: model.demands.find((item) => item.id === ref)?.query };
+  }
+  if (source === 'mail') {
+    const report = model.reports.find((item) => item.id === ref);
+    const reportDemand = model.demands.find((item) => item.id === report?.demandId);
+    return {
+      label: '메일 리포트 기준', query: reportDemand?.query,
+      match: report ? readReportEntries(report).find((entry) => entry.playerId === id) : undefined,
+      back: '리포트로', href: report ? `#mailing/${encodeURIComponent(report.id)}` : '#mailing',
+    };
+  }
+
+  const fallback = [saved, searched, sample].find((basis) => basis.match);
+  if (source === 'watchlist') {
+    return { ...fallback, back: '관심 선수로', href: '#watchlist' };
+  }
+  if (source === 'analysis') {
+    return { ...fallback, back: '영상 분석으로', href: `#analysis/${encodeURIComponent(id)}` };
+  }
+  return fallback || { back: '선수 탐색으로', href: '#search' };
+}
+
+function playerPage(id, parameters) {
   const player = model.players.find((candidate) => candidate.id === id);
-  if (!player) return empty('선수를 찾을 수 없습니다.', '검색 결과를 다시 확인해 주세요.', link('선수 탐색', '#search'));
-  const match = (route()[0] === 'player' && results.find((item) => item.player.id === id)) ||
-    model.recommendations.find((item) => item.player.id === id) || exampleResults.find((item) => item.player.id === id);
+  if (!player) return empty('선수를 찾을 수 없습니다.', '', link('선수 탐색', '#search'));
+  const basis = profileBasis(id, parameters);
+  const { match } = basis;
   const { records } = player;
   const remainder = records.inningsOuts % 3;
   const innings = `${Math.floor(records.inningsOuts / 3)}${remainder ? ` ${remainder}/3` : ''}`;
   return `
-    ${pageIntro(player.name, `${escape(player.school)} · ${player.grade}학년 · ${escape(player.region)} · ${handLabel(player.hand)} 투수`, watchButton(player))}
+    ${pageIntro(player.name, `${escape(player.school)} · ${player.grade}학년 · ${escape(player.region)} · ${handLabel(player.hand)} 투수`, `<div class="inline-actions">${link(`← ${basis.back}`, basis.href, 'ghost')}${watchButton(player)}</div>`)}
     ${errors()}
+    ${basis.label ? `<div class="notice profile-basis"><strong>${basis.label}</strong>${basis.query ? `<p>${escape(basis.query)}</p>` : ''}</div>` : ''}
     <section class="panel stack">
-      ${section('시즌 경기 기록', escape(player.source), '<span class="badge badge-muted">샘플 기록</span>')}
+      ${section('시즌 경기 기록', escape(player.source))}
       <dl class="metric-grid">${metric('평균자책점', number(records.era, 2))}${metric('WHIP', number(records.whip, 2))}${metric('투구 이닝', innings)}${metric('탈삼진', number(records.strikeouts), '개')}${metric('탈삼진율', number(records.strikeoutRate, 1), '%')}${metric('볼넷 비율', number(records.walkRate, 1), '%')}</dl>
     </section>
     ${match ? `<section class="panel stack">
-      ${section('추천 근거', '선수 검색에 적용한 조건과 측정값입니다.', `<span class="score">${match.score === null ? '미측정' : `${match.score}점`}</span>`)}
-      <ul class="reason-list">${[...match.reasons, ...match.missing].map((reason) => `<li>${escape(reason)}</li>`).join('')}</ul>
+      ${section('추천 근거', '', `<span class="score">${match.score == null ? '미측정' : `${match.score}점`}</span>`)}
+      <ul class="reason-list">${[...(match.reasons || []), ...(match.missing || [])].map((reason) => `<li>${escape(reason)}</li>`).join('')}</ul>
     </section>` : ''}
     <section class="panel stack">
-      ${section('투구 영상과 분석 결과', '타임스탬프를 선택해 근거 장면을 확인하세요.')}
+      ${section('투구 분석')}
       ${evidence(player, player.analysis)}
     </section>`;
 }
 
 function analysisPage(id) {
   const demoAnalysis = model.analyses[DEMO_PLAYER];
-  const latestPlayer = model.players.find((player) => player.id === (id || analysisInfo?.playerId || DEMO_PLAYER));
+  const demoPlayer = model.players.find((player) => player.id === DEMO_PLAYER);
+  const demand = activeDemand();
+  const requested = model.players.find((player) => player.id === id);
+  const playerId = requested?.id || uploadPlayer;
+  const latestPlayer = model.publicDemo ? demoPlayer : model.players.find((player) => player.id === (id || analysisInfo?.playerId || playerId));
+  const feedback = analysisInfo?.playerId === latestPlayer?.id && !latestPlayer?.analysis?.review ? analysisInfo : null;
+  const analysisAction = !demand
+    ? saveDemandLink()
+    : feedback?.reportId ? link('리포트 보기', `#mailing/${encodeURIComponent(feedback.reportId)}`) : '';
   return `
-    ${pageIntro('영상 분석', '영상에서 투구 동작 구간과 관찰 근거를 추출하고 프로필에 반영합니다.')}
+    ${pageIntro('영상 분석')}
     <div class="panels-grid">
       <section class="panel stack">
-        ${section('시연 영상', '등록된 공개 투구 영상으로 영상 분석을 체험하세요.', '<span class="badge badge-green">영상 준비됨</span>')}
+        ${section('시연 영상')}
+        <p class="demo-target"><strong>결과 저장 · ${escape(demoPlayer?.name || '서준혁')} (가상 선수)</strong><span>공개 영상 속 실제 투수와 가상 프로필은 별개입니다.</span></p>
         <video class="video-player" aria-label="시연 투구 영상" controls playsinline preload="${model.publicDemo ? 'none' : 'metadata'}" src="${escape(demoPlaybackUrl || '/media/pitching-demo.webm')}"></video>
-        <div class="inline-actions">${button(busy === 'analysis' ? '영상 분석 중…' : demoAnalysis?.video.demo ? '시연 영상 다시 분석' : '시연 영상 분석 실행', 'type="button" data-demo-analysis')}${demoAnalysis?.video.demo ? link('선수 프로필', playerLink(DEMO_PLAYER), 'ghost') : ''}</div>
+        <div class="inline-actions">${button(busy === 'analysis' ? '분석 중…' : demoAnalysis?.video.demo ? '다시 분석' : '영상 분석', 'type="button" data-demo-analysis')}${demoAnalysis?.video.demo ? link('선수 프로필', playerLink(DEMO_PLAYER), 'ghost') : ''}</div>
       </section>
-      <section class="panel stack">${section('시연 분석 범위', '등록된 공개 투구 영상과 가상 선수 기록을 사용합니다.')}</section>
+      ${model.publicDemo ? `<section class="panel stack">
+        ${section('추천 조건', demand ? escape(demand.query) : '추천 조건을 저장하면 분석 결과를 리포트로 받을 수 있습니다.')}
+        ${demand ? '' : saveDemandLink()}
+      </section>` : `<form class="panel stack" id="upload-form">
+        ${section('영상 업로드', '투수 한 명이 보이는 영상이 적합합니다.')}
+        <label class="field"><span class="field-label">선수 프로필</span><select name="playerId">${model.players.map((player) => `<option value="${player.id}" ${player.id === playerId ? 'selected' : ''}>${escape(player.name)} · ${escape(player.school)}</option>`).join('')}</select></label>
+        <label class="field"><span class="field-label">영상 파일</span><input type="file" name="video" accept="video/mp4,video/webm,video/ogg,.mp4,.webm,.ogv" required><small class="muted">MP4, WebM, Ogg · 최대 ${Math.round(model.maxUpload / (1024 * 1024))}MB · 45초 이하</small></label>
+        ${button('업로드하고 분석', 'type="submit"', 'secondary')}
+      </form>`}
     </div>
     ${errors()}
-    <div id="analysis-progress" class="notice" role="status" ${busy === 'analysis' ? '' : 'hidden'}>영상 분석을 준비하고 있습니다.</div>
-    ${latestPlayer?.analysis ? `<section class="panel stack">${section(`${escape(latestPlayer.name)} · 투구 분석`, `${date(latestPlayer.analysis.analyzedAt)} 저장`, link('선수 프로필', playerLink(latestPlayer.id), 'ghost'))}${evidence(latestPlayer, latestPlayer.analysis)}</section>` : ''}
-    ${analysisInfo ? `<p class="notice" role="status">${escape(analysisInfo.message)} <a href="#mailing">추천 메일 확인 →</a></p>` : ''}`;
+    <div id="analysis-progress" class="notice" role="status" ${busy === 'analysis' ? '' : 'hidden'}>분석 준비 중…</div>
+    ${latestPlayer?.analysis ? `<section class="panel stack">
+      ${section(`${escape(latestPlayer.name)} · 투구 분석`, `${date(latestPlayer.analysis.analyzedAt)} 저장`, link('선수 프로필', playerLink(latestPlayer.id, 'analysis'), 'ghost'))}
+      ${feedback ? flowNotice('analysis-complete', '영상 분석 완료', escape(feedback.message), analysisAction) : ''}
+      ${evidence(latestPlayer, latestPlayer.analysis)}
+    </section>` : ''}`;
 }
 
 function watchlistPage() {
   const saved = model.watchlist.map((id) => model.players.find((item) => item.id === id)).filter(Boolean);
   return `
-    ${pageIntro('관심 선수', `검토를 위해 저장한 선수 ${saved.length}명입니다.`, link('선수 탐색', '#search'))}
+    ${pageIntro('관심 선수', saved.length ? `저장 ${saved.length}명` : '', saved.length ? link('선수 탐색', '#search') : '')}
     ${errors()}
-    <div class="panel panel-table">${saved.length ? playerTable(saved.map((player) => ({ player })), false) : empty('저장한 선수가 없습니다.', '선수 탐색에서 관심 있는 투수를 저장할 수 있습니다.', link('선수 탐색', '#search', 'primary'))}</div>`;
+    <div class="panel panel-table">${saved.length ? playerTable(saved.map((player) => ({ player })), false) : empty('저장한 선수가 없습니다.', '', link('선수 탐색', '#search', 'primary'))}</div>`;
+}
+
+function reportUrl(value) {
+  try {
+    const url = new URL(value, location.origin);
+    if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password && !url.search) return url;
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function reportVideoHref(line) {
+  const url = line && reportUrl(line.slice('영상 근거: '.length));
+  if (!url || !/^\/(?:media\/[a-z\d_.-]+|uploads\/[a-f\d]{64})\.(?:webm|mp4|ogg)$/i.test(url.pathname)) return null;
+  const range = /^#t=(\d+(?:\.\d+)?),(\d+(?:\.\d+)?)$/.exec(url.hash);
+  if (!range || Number(range[2]) <= Number(range[1])) return null;
+  return url.pathname + url.hash;
+}
+
+function readReportEntries(report) {
+  if (!report?.body || report.playerCount === 0) return [];
+  const lines = report.body.split(/\r?\n/);
+  const header = lines.findIndex((line, index) => line === '선수 및 경기 기록은 샘플 데이터입니다.' &&
+    lines[index - 2]?.startsWith(`추천 ${report.playerCount}명 (`));
+  const candidates = lines.slice(header + 1);
+  const entries = [];
+  for (let index = 0; index < candidates.length; index += 1) {
+    const name = /^(.+?) · (.+ · [1-3]학년 · (?:우완|좌완))$/.exec(candidates[index]);
+    const summary = /^조건 적합도 (?:(\d+)점|미측정), (.+)$/.exec(candidates[index + 1]);
+    if (!name || !summary) continue;
+    let end = index + 2;
+    while (end < candidates.length && !/^.+ · .+ · [1-3]학년 · (?:우완|좌완)$/.test(candidates[end])) end += 1;
+    const details = candidates.slice(index + 2, end);
+    const profileIndex = details.findIndex((line) => line.startsWith('선수 상세: '));
+    const profile = profileIndex >= 0 ? reportUrl(details[profileIndex].slice('선수 상세: '.length)) : null;
+    const playerId = profile?.pathname === '/' && /^#player\/([a-z\d_-]+)$/i.exec(profile.hash)?.[1];
+    if (playerId && !entries.some((entry) => entry.playerId === playerId)) {
+      const evidence = details.slice(0, profileIndex).filter(Boolean);
+      entries.push({
+        playerId, name: name[1], subtitle: name[2], score: summary[1] === undefined ? null : Number(summary[1]),
+        records: summary[2], reasons: evidence.filter((line) => !line.startsWith('미측정: ')),
+        missing: evidence.filter((line) => line.startsWith('미측정: ')).map((line) => line.slice('미측정: '.length)),
+        videoHref: reportVideoHref(details.slice(profileIndex + 1).reverse().find((line) => line.startsWith('영상 근거: '))),
+      });
+    }
+    if (entries.length >= report.playerCount) break;
+    index = end - 1;
+  }
+  return entries;
+}
+
+function mailPlayerList(report) {
+  const entries = readReportEntries(report);
+  if (!entries.length) return '';
+  return `<ul class="mail-players" aria-label="추천 선수">${entries.map((entry) => `<li class="mail-player">
+    <div>
+      <div class="mail-player-title"><strong>${escape(entry.name)}</strong><span class="badge badge-muted">${entry.score === null ? '적합도 미측정' : `적합도 ${entry.score}점`}</span></div>
+      <p class="muted">${escape(entry.subtitle)}</p>
+    </div>
+    <div class="mail-player-actions">
+      <a class="btn btn-secondary btn-sm" href="${playerLink(entry.playerId, 'mail', report.id)}" aria-label="${escape(entry.name)} 선수 상세">선수 상세</a>
+      ${entry.videoHref ? `<a class="btn btn-secondary btn-sm" href="${escape(entry.videoHref)}" aria-label="${escape(entry.name)} 근거 영상 재생">영상 재생</a>` : ''}
+    </div>
+  </li>`).join('')}</ul>`;
 }
 
 function mailingPage(id) {
   const activeReport = model.reports.find((item) => item.id === id) || model.reports[0];
   const settings = model.settings;
+  const current = activeReport && `<section class="panel stack" id="mail-report-summary" tabindex="-1">
+    ${section(
+      `${reportTitle(activeReport) || '추천 리포트'} <span class="mail-report-count">${activeReport.playerCount}명</span>`,
+      [date(activeReport.sentAt || activeReport.createdAt), activeReport.sentAt && escape(activeReport.recipient)].filter(Boolean).join(' · '),
+      `<div class="inline-actions"><span class="badge ${activeReport.status === 'sent' ? 'badge-green' : 'badge-muted'}">${mailStatus(activeReport)}</span>
+        ${!model.publicDemo && model.mailConfigured && ['preview', 'failed'].includes(activeReport.status) ? button(activeReport.status === 'failed' ? '다시 발송' : '발송', `type="button" data-send="${activeReport.id}"`) : ''}</div>`,
+    )}
+    ${activeReport.error ? `<p class="error">${escape(activeReport.error)}</p>` : ''}
+    ${activeReport.testReceipt ? `<p class="muted" data-test-receipt>테스트 수신함 본문 일치 · 수신 확인값 ${escape(activeReport.testReceipt.slice(0, 12))}</p>` : ''}
+    ${mailPlayerList(activeReport)}
+  </section>`;
   return `
-    ${pageIntro('추천 메일', '등록 수요와 신규 영상 분석에 따른 추천 리포트를 확인하세요.')}
+    ${pageIntro('추천 메일')}
     ${errors()}
-    <div class="panels-grid">
-      ${model.publicDemo ? `<section class="panel stack">${section('시연 수신함', '추천 리포트를 서버의 테스트 SMTP 수신함에 자동 전달합니다.', '<span class="badge badge-green">테스트 SMTP</span>')}</section>` : `<form class="panel stack" id="mail-settings">
-        ${section('수신 설정', model.mailConfigured ? '새 추천이 생성되면 저장한 주소로 리포트를 보냅니다.' : 'SMTP 설정이 연결되면 리포트를 발송할 수 있습니다.', `<span class="badge ${model.mailConfigured ? 'badge-green' : 'badge-muted'}">${model.mailConfigured ? 'SMTP 연결됨' : 'SMTP 설정 필요'}</span>`)}
-        <label class="field"><span class="field-label">수신 이메일</span><input type="email" name="email" maxlength="254" value="${escape(settings.email)}" placeholder="scout@example.com" autocomplete="email"></label>
-        ${formToggle('enabled', '신규 추천 리포트 자동 수신', settings.enabled)}
-        ${button('수신 설정 저장', 'type="submit"')}
-      </form>`}
-      <section class="panel stack">
-        ${section('리포트 기록', `${model.reports.length}건`)}
-        ${model.reports.length ? `<ul class="activity-list report-list">${model.reports.map((report) => `<li class="activity-item"><a href="#mailing/${report.id}" ${report.id === activeReport?.id ? 'aria-current="true"' : ''}>${reportTitle(report)}<small>${date(report.createdAt)} · ${report.playerCount}명</small></a><span class="badge ${report.status === 'sent' ? 'badge-green' : 'badge-muted'}">${mailStatus(report)}</span></li>`).join('')}</ul>` : empty('아직 기록이 없습니다.', '추천 수요를 저장하면 첫 리포트가 생성됩니다.')}
-      </section>
-    </div>
-    ${activeReport ? `<section class="panel stack">
-      ${section('메일 미리보기', activeReport.sentAt ? `${date(activeReport.sentAt)} ${mailStatus(activeReport)} · ${escape(activeReport.recipient)}` : escape(activeReport.subject), !model.publicDemo && model.mailConfigured && ['preview', 'failed'].includes(activeReport.status) ? button(activeReport.status === 'failed' ? '다시 발송' : '발송', `type="button" data-send="${activeReport.id}"`) : '')}
-      ${activeReport.error ? `<p class="error">${escape(activeReport.error)}</p>` : ''}
-      ${activeReport.testReceipt ? `<p class="muted" data-test-receipt>테스트 수신함 본문 일치 · 수신 확인값 ${escape(activeReport.testReceipt.slice(0, 12))}</p>` : ''}
-      <pre class="report-body">${escape(activeReport.body)}</pre>
-    </section>` : ''}`;
+    <div class="mail-layout">
+      ${current || ''}
+      <div class="stack">
+        <section class="panel stack">
+          ${section('리포트 기록', model.reports.length ? `${model.reports.length}건` : '')}
+          ${model.reports.length ? `<ul class="activity-list report-list">${model.reports.map((report) => `<li class="activity-item"><a href="#mailing/${report.id}" ${report.id === activeReport?.id ? 'aria-current="true"' : ''}>${reportTitle(report)}<small>${date(report.createdAt)} · ${report.playerCount}명</small></a><span class="badge ${report.status === 'sent' ? 'badge-green' : 'badge-muted'}">${mailStatus(report)}</span></li>`).join('')}</ul>` : empty('리포트가 없습니다.', '추천 조건을 저장하면 리포트가 생성됩니다.', link('추천 조건 찾기', '#search', 'primary'))}
+        </section>
+        ${model.publicDemo ? `<section class="panel stack">${section('시연 수신함', '시연 메일은 테스트 SMTP로 전달됩니다.')}</section>` : `<form class="panel stack" id="mail-settings">
+          ${section('수신 설정', '', `<span class="badge ${model.mailConfigured ? 'badge-green' : 'badge-muted'}">${model.mailConfigured ? 'SMTP 연결됨' : 'SMTP 설정 필요'}</span>`)}
+          <label class="field"><span class="field-label">수신 이메일</span><input type="email" name="email" maxlength="254" value="${escape(settings.email)}" placeholder="scout@example.com" autocomplete="email"></label>
+          <label class="checkline"><input type="checkbox" name="enabled" ${settings.enabled ? 'checked' : ''}><span>새 리포트 자동 수신</span></label>
+          ${button('설정 저장', 'type="submit"')}
+        </form>`}
+      </div>
+      ${activeReport ? `<details class="panel mail-raw" open><summary>메일 원문</summary><pre class="report-body">${escape(activeReport.body)}</pre></details>` : ''}
+    </div>`;
 }
 
 const pages = { dashboard, search: searchPage, player: playerPage, analysis: analysisPage, watchlist: watchlistPage, mailing: mailingPage };
 
 function render() {
   if (!model) return;
-  const [page, id] = route();
+  const [page, id, parameters] = route();
   document.title = `${TITLES[page]} · Scoutline`;
+  const source = parameters.get('from');
+  const parentView = source === 'demand' || source === 'example' ? 'dashboard' : source === 'mail' ? 'mailing' :
+    ['search', 'watchlist', 'analysis'].includes(source) ? source : 'search';
   document.querySelector('#page-title').textContent = TITLES[page];
   document.querySelectorAll('nav [data-view]').forEach((item) => {
-    if (item.dataset.view === (page === 'player' ? 'search' : page)) item.setAttribute('aria-current', 'page');
+    if (item.dataset.view === (page === 'player' ? parentView : page)) item.setAttribute('aria-current', 'page');
     else item.removeAttribute('aria-current');
   });
-  view.innerHTML = pages[page](id);
+  view.innerHTML = pages[page](id, parameters);
   if (page === 'search' && shareLink) showShareLink();
   if (page === 'analysis' && model.publicDemo && !demoPlaybackUrl) {
     void loadAnalysis().then(({ prepareDemoAnalysis }) => prepareDemoAnalysis()).then((playbackUrl) => {
@@ -425,6 +633,8 @@ function render() {
 
 async function runAction(kind, action) {
   if (busy) return;
+  const initialRoute = location.hash;
+  const watchId = document.activeElement?.dataset?.watch;
   errorMessage = '';
   busy = kind;
   if (kind === 'analysis') render();
@@ -440,6 +650,17 @@ async function runAction(kind, action) {
   } finally {
     busy = '';
     render();
+    if (location.hash === initialRoute) {
+      let focus;
+      if (errorMessage) focus = view.querySelector('.error[role="alert"]');
+      else if (kind === 'query' || kind === 'criteria') focus = view.querySelector('#search-results-heading');
+      else if (kind === 'review') focus = view.querySelector('#review-complete');
+      else if (kind === 'analysis') focus = view.querySelector('#analysis-complete');
+      else if (kind === 'watch' && watchId) {
+        focus = view.querySelector(`[data-watch="${CSS.escape(watchId)}"]`);
+      }
+      focus?.focus();
+    }
   }
 }
 
@@ -482,7 +703,7 @@ async function copySearch(form) {
   showShareLink();
   try {
     await navigator.clipboard.writeText(shareLink);
-    announce('검색 조건 링크를 복사했습니다.');
+    announce('조건 링크를 복사했습니다.');
   } catch {
     const field = view.querySelector('#shared-link input');
     field?.focus();
@@ -503,7 +724,7 @@ function readCriteria(form) {
     if (data.get(key) === '') delete next[key];
     else next[key] = Number(data.get(key));
   }
-  if (data.has('clearUnsupported')) {
+  if (data.get('clearUnsupported')) {
     delete next.unsupportedPosition;
     delete next.unsupportedLevel;
     delete next.unavailableMetrics;
@@ -528,31 +749,53 @@ async function refreshSearchResults() {
   if (refreshed) ({ results, eligibleCount } = refreshed);
 }
 
-async function analyze() {
+async function analyze({ file, playerId }) {
   const { analyzeVideo, DEMO_VIDEO, prepareDemoAnalysis } = await loadAnalysis();
-  const result = await analyzeVideo(DEMO_VIDEO.url, {
-    onProgress(value) {
-      const progress = document.querySelector('#analysis-progress');
-      if (progress) progress.textContent = `투구 동작 분석 중 · ${value}%`;
-    },
-  });
-  demoPlaybackUrl = await prepareDemoAnalysis();
-  const previousCount = model.reports.length;
-  updateModel(await api('/api/analysis', { method: 'PUT', payload: { playerId: DEMO_PLAYER, video: DEMO_VIDEO, result } }));
-  await refreshSearchResults();
-  const reports = model.reports.length - previousCount;
-  analysisInfo = {
-    playerId: DEMO_PLAYER,
-    message: reports ? `영상 분석을 저장했고, 추천 리포트 ${reports}건을 생성했습니다.` : '영상 분석을 선수 프로필에 저장했습니다.',
-  };
-  if (route()[0] === 'analysis' && route()[1] && route()[1] !== DEMO_PLAYER) location.hash = `analysis/${DEMO_PLAYER}`;
-  announce(analysisInfo.message);
+  let video = DEMO_VIDEO;
+  let objectUrl;
+  try {
+    if (file) {
+      if (file.size > model.maxUpload) throw new Error('35MB 이하 영상을 선택해 주세요.');
+      if (!file.size) throw new Error('비어 있는 영상 파일입니다.');
+      objectUrl = URL.createObjectURL(file);
+      video = { title: file.name };
+    }
+    const result = await analyzeVideo(objectUrl || video.url, {
+      onProgress(value) {
+        const progress = document.querySelector('#analysis-progress');
+        if (progress) progress.textContent = `분석 중 · ${value}%`;
+      },
+    });
+    if (!file) demoPlaybackUrl = await prepareDemoAnalysis();
+    if (file) {
+      const uploaded = await api('/api/uploads', { method: 'POST', body: file });
+      video = { ...video, ...uploaded };
+    }
+    const before = new Set(model.reports.map(({ id }) => id));
+    updateModel(await api('/api/analysis', { method: 'PUT', payload: { playerId, video, result } }));
+    const { count, reportId } = newReports(before, 'analysis');
+    analysisInfo = {
+      playerId,
+      reportId,
+      message: count ? `분석 근거를 담은 리포트 ${count}건을 생성했습니다.`
+        : activeDemand() ? '선수 프로필에 분석 결과를 저장했습니다.'
+          : '리포트를 받으려면 추천 조건을 저장하세요.',
+    };
+    await refreshSearchResults();
+    if (route()[0] === 'analysis' && route()[1] && route()[1] !== playerId) {
+      focusAfterNavigation = '#analysis-complete';
+      location.hash = `analysis/${playerId}`;
+    }
+    announce(analysisInfo.message);
+  } finally {
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+  }
 }
 
 function readReview(form) {
   const { playerId, analysisRevision, reviewRevision } = form.dataset;
   const clips = Array.from(form.querySelectorAll('[data-review-clip]'), (row) => ({
-    active: row.querySelector('[name="clip-excluded"]').getAttribute('aria-pressed') !== 'true',
+    active: row.querySelector('[data-clip-toggle]').getAttribute('aria-pressed') !== 'true',
     start: Number(row.querySelector('[name="clip-start"]').value),
     end: Number(row.querySelector('[name="clip-end"]').value),
   }));
@@ -561,42 +804,55 @@ function readReview(form) {
 
 view.addEventListener('input', (event) => {
   if (event.target.matches('#query-form textarea')) query = event.target.value;
+  if (event.target.matches('#upload-form select')) uploadPlayer = event.target.value;
   const reviewForm = event.target.closest('#video-review-form');
-  if (reviewForm) reviewDraft = readReview(reviewForm);
+  if (reviewForm) {
+    reviewDraft = readReview(reviewForm);
+  }
 });
 
 view.addEventListener('submit', (event) => {
   event.preventDefault();
   const form = event.target;
-  const data = formData(form);
+  const data = new FormData(form);
   if (form.id === 'query-form') {
     void runAction('query', () => search(data.get('query').trim()));
   } else if (form.id === 'criteria-form') {
     const intent = event.submitter?.value;
     const next = readCriteria(form);
     void runAction('criteria', async () => {
-      if (query.trim() !== interpretedQuery) throw new Error('입력 문장이 변경되었습니다. 조건 해석 및 검색을 먼저 눌러 주세요.');
+      if (query.trim() !== interpretedQuery) throw new Error('바뀐 조건으로 다시 검색해 주세요.');
       await search(query, next);
       if (intent === 'save') {
         const saved = await api('/api/demands', { method: 'POST', payload: { query, criteria } });
         updateModel(saved.state);
-        announce('추천 수요를 저장했습니다.');
+        announce('조건을 저장했습니다.');
+        focusAfterNavigation = '#saved-demand-status';
         location.hash = 'dashboard';
       }
     });
+  } else if (form.id === 'upload-form') {
+    void runAction('analysis', () => analyze({ file: data.get('video'), playerId: data.get('playerId') }));
   } else if (form.id === 'video-review-form') {
     reviewDraft = readReview(form);
     void runAction('review', async () => {
+      const { playerId } = reviewDraft;
+      const before = new Set(model.reports.map(({ id }) => id));
       updateModel(await api('/api/analysis/review', { method: 'PUT', payload: reviewDraft }));
+      const { reportId } = newReports(before, 'review');
+      const revision = model.analysisReviews?.[playerId]?.revision;
+      if (reportId || reviewFeedback.get(playerId)?.revision !== revision) {
+        reviewFeedback.set(playerId, { revision, reportId });
+      }
       reviewDraft = undefined;
       await refreshSearchResults();
-      announce('영상 검수를 저장하고 추천 근거에 반영했습니다.');
+      announce('검수를 저장했습니다.');
     });
   } else if (form.id === 'mail-settings') {
     void runAction('mail', async () => {
       const saved = await api('/api/settings', { method: 'PUT', payload: { email: data.get('email'), enabled: data.has('enabled') } });
       Object.assign(model, saved);
-      announce('수신 설정을 저장했습니다.');
+      announce('설정을 저장했습니다.');
     });
   }
 });
@@ -630,36 +886,32 @@ view.addEventListener('click', (event) => {
   const control = event.target.closest('button');
   if (!control || busy) return;
   const data = control.dataset;
-  if (data.choice !== undefined) {
-    control.closest('.choice-field').querySelectorAll('[data-choice]').forEach((option) => {
-      option.setAttribute('aria-pressed', String(option === control));
-    });
-  } else if (data.formToggle !== undefined) {
-    const pressed = control.getAttribute('aria-pressed') !== 'true';
-    control.setAttribute('aria-pressed', String(pressed));
-    if (control.name === 'clip-excluded') {
-      control.closest('[data-review-clip]').querySelectorAll('input[type="number"]').forEach((input) => {
-        input.disabled = pressed;
-      });
-      reviewDraft = readReview(control.form);
-    }
-  } else if (data.toggleFilters !== undefined) {
-    const panel = view.querySelector('#record-filters');
-    panel.hidden = !panel.hidden;
-    control.setAttribute('aria-expanded', String(!panel.hidden));
-  } else if (data.watch) {
+  if (data.watch) {
     void runAction('watch', async () => {
       const saved = !model.watchlist.includes(data.watch);
       const response = await api('/api/watchlist', { method: 'PUT', payload: { playerId: data.watch, saved } });
       model.watchlist = response.watchlist;
-      announce(saved ? '관심 선수에 저장했습니다.' : '관심 선수에서 해제했습니다.');
+      announce(saved ? '관심 선수에 저장했습니다.' : '관심 선수를 해제했습니다.');
     });
+  } else if (data.choice !== undefined) {
+    control.form.querySelectorAll(`button[data-choice][name="${CSS.escape(control.name)}"]`).forEach((choice) => {
+      choice.setAttribute('aria-pressed', String(choice === control));
+    });
+  } else if (data.formToggle !== undefined) {
+    control.setAttribute('aria-pressed', String(control.getAttribute('aria-pressed') !== 'true'));
+  } else if (data.clipToggle !== undefined) {
+    const row = control.closest('[data-review-clip]');
+    const excluded = control.getAttribute('aria-pressed') !== 'true';
+    control.setAttribute('aria-pressed', String(excluded));
+    control.textContent = excluded ? '제외 해제' : '근거에서 제외';
+    row.querySelectorAll('input[type="number"]').forEach((input) => { input.disabled = excluded; });
+    reviewDraft = readReview(control.form);
   } else if (data.example !== undefined) {
     void runAction('query', () => search(data.example === 'default' ? EXAMPLE : ALTERNATIVES[Number(data.example)]));
   } else if (data.shareSearch !== undefined) {
     void copySearch(control.form);
   } else if (data.demoAnalysis !== undefined) {
-    void runAction('analysis', analyze);
+    void runAction('analysis', () => analyze({ playerId: DEMO_PLAYER }));
   } else if (data.reviewToggle !== undefined) {
     const panel = control.closest('.review').querySelector('#video-review');
     panel.hidden = !panel.hidden;
@@ -670,7 +922,7 @@ view.addEventListener('click', (event) => {
     void runAction('demand', async () => {
       const saved = await api('/api/demands', { method: 'POST', payload: { activateId: data.demand } });
       updateModel(saved.state);
-      announce('추천 조건을 전환했습니다.');
+      announce('추천 조건을 적용했습니다.');
     });
   } else if (data.send) {
     void runAction('mail', async () => {
@@ -691,8 +943,11 @@ window.addEventListener('hashchange', () => {
   render();
   const shared = sharedSearch();
   if (model && shared) void runAction('query', () => openSharedSearch(shared));
-  view.focus({ preventScroll: true });
+  const target = focusAfterNavigation && view.querySelector(focusAfterNavigation);
+  focusAfterNavigation = undefined;
   window.scrollTo(0, 0);
+  if (target) target.focus();
+  else view.focus({ preventScroll: true });
 });
 
 async function boot() {
@@ -705,7 +960,7 @@ async function boot() {
     if (shared) await openSharedSearch(shared);
     render();
   } catch (error) {
-    view.innerHTML = empty('워크스페이스에 연결할 수 없습니다.', escape(error.message));
+    view.innerHTML = empty('연결할 수 없습니다.', escape(error.message));
   }
 }
 
