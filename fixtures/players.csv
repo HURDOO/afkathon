@@ -1,0 +1,8 @@
+name,school,grade,throws,games,innings,so,bb,h,er,source_url
+테스트투수01,테스트고,2,R,8,30.1,41,6,22,7,https://example.com/fixture/01
+테스트투수02,테스트고,1,R,6,18.2,20,4,15,5,https://example.com/fixture/02
+테스트투수03,테스트고,2,L,9,34,38,9,25,9,https://example.com/fixture/03
+테스트투수04,테스트고,3,R,10,41.2,52,10,30,10,https://example.com/fixture/04
+테스트투수05,테스트고,2,R,7,22,18,14,24,13,https://example.com/fixture/05
+테스트투수06,테스트고,1,R,3,7.1,10,1,4,1,https://example.com/fixture/06
+테스트투수07,테스트고,2,R,8,26.2,29,5,19,6,https://example.com/fixture/07

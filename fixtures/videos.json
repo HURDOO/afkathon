@@ -1,0 +1,11 @@
+[
+  {
+    "id": "fixture-clip",
+    "title": "테스트 영상 (픽스처)",
+    "player": "테스트투수07",
+    "school": "테스트고",
+    "src": "/api/fixture-video",
+    "credit": "테스트 패턴",
+    "sourceUrl": "https://example.com/fixture/video"
+  }
+]
