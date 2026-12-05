@@ -377,3 +377,38 @@ export function dropDuplicatePaResults(game: LiveGame, drafts: PlayDraft[]): Pla
   return kept;
 }
 
+
+export type LineupSlot = {
+  order: number;
+  name: string;
+  label: string;
+  status: "atbat" | "ondeck" | "wait";
+  onBase: 1 | 2 | 3 | null;
+  results: { inning: number; detail: string; result: ResultType }[];
+};
+
+/** 지금 공격 중인 팀의 타순: 누가 타석이고, 누가 대기이고, 누가 출루해 있는지 */
+export function battingLineup(game: LiveGame, state: GameState): LineupSlot[] {
+  const half = state.half;
+  const team = half === "초" ? game.away : game.home;
+  const current = Number(state.batter.split("번")[0]) - 1;
+  return team.lineup.map((name, i) => {
+    const label = `${i + 1}번 ${name}`;
+    const base = state.bases.findIndex((b) => b === name);
+    return {
+      order: i + 1,
+      name,
+      label,
+      status: i === current ? "atbat" : i === (current + 1) % 9 ? "ondeck" : "wait",
+      onBase: base >= 0 ? ((base + 1) as 1 | 2 | 3) : null,
+      results: state.plays.filter((p) => p.batter === label && p.half === half).map((p) => ({ inning: p.inning, detail: p.detail, result: p.result })),
+    };
+  });
+}
+
+/** 문자중계 한 줄 요약 (가장 최근 플레이 티커용) */
+export function describeFeedItem(item: FeedItem): string {
+  if (item.type === "pa") return `${item.log.batter} ${item.log.detail}${item.log.runs ? ` (+${item.log.runs}점)` : ""}`;
+  const names = item.log.moves.map((m) => item.log.runnerNames[m.from]).filter(Boolean).join("·");
+  return `${names ? `${names} ` : ""}${item.log.detail}${item.log.runs ? ` (+${item.log.runs}점)` : ""}`;
+}

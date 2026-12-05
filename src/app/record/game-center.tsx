@@ -26,7 +26,8 @@ import { addEvents, undoLastBatch, useLiveGame } from "@/lib/live-game-store";
 import { toDraft, type ParsedEvent } from "@/lib/record-parse";
 import { RESULT_LABEL, formatTime, type ResultType } from "@/lib/types";
 import { Chip } from "@/components/chip";
-import { Diamond, PitchSequence, PitcherBox, PlayFeed, Scoreboard, Situation } from "./game-widgets";
+import { Diamond, PitchSequence, PitcherBox, PlayFeed, Scoreboard } from "./game-widgets";
+import { LiveBoard } from "./live-board";
 
 const PITCH_BUTTONS: PitchType[] = ["ball", "called_strike", "swinging_strike", "foul"];
 const VIDEO_LENGTH = 180;
@@ -66,10 +67,10 @@ export function GameCenter() {
   return (
     <div className="flex flex-col gap-5">
       <Scoreboard game={game} state={state} date={meta.date} />
+      <LiveBoard game={game} state={state} />
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
         <div className="flex flex-col gap-5 lg:sticky lg:top-4 lg:self-start">
-          <Situation state={state} battingTeam={state.half === "초" ? game.away.name : game.home.name} />
           {/* key: 기록이 추가될 때마다 입력창을 다음 기록용으로 초기화 */}
           <RecordPanel
             key={game.events.length}
