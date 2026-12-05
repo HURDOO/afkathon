@@ -44,3 +44,30 @@ test("STEP 1: 체험하기 → 추천 받기 → 해석된 조건·추천 목록
   await page.screenshot({ path: testInfo.outputPath("step1.png"), fullPage: true });
   expect(errors).toEqual([]);
 });
+
+async function step1(page: Page) {
+  await page.goto("/");
+  await page.getByRole("link", { name: "예시 데이터로 체험하기" }).click();
+  await page.getByRole("button", { name: "추천 받기" }).click();
+  await page.getByRole("button", { name: "이 조건 저장" }).click();
+  await page.getByRole("link", { name: /다음: 경기 영상 분석/ }).click();
+  await expect(page).toHaveURL(/\/analyze/);
+}
+
+test("STEP 2: 데모 영상 분석 → 구간 재생 → 선수 프로필 저장 → 자동 재평가", async ({ page }, testInfo) => {
+  const errors = trackErrors(page);
+  await step1(page);
+  await expect(page.getByRole("button", { name: /테스트 영상/ })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "분석 실행" }).click();
+  const result = page.getByRole("region", { name: "영상 분석 결과" });
+  await expect(result).toContainText("투구 장면 구간 (2개)");
+  await expect(result).toContainText("중심 이동·착지");
+  await expect(result).toContainText("분석 한계");
+  await expect(page.getByRole("status").filter({ hasText: "프로필에 저장" })).toContainText("저장된 조건 1/1개를 자동 재평가");
+
+  await result.getByRole("button", { name: /0:03\.0–0:05\.0/ }).click();
+  await expect(page.getByText("재생 중: 테스트투수07 투구 #2")).toBeVisible();
+  await expect(page.locator("video")).toHaveAttribute("src", "/api/fixture-video");
+  await page.screenshot({ path: testInfo.outputPath("step2.png"), fullPage: true });
+  expect(errors).toEqual([]);
+});

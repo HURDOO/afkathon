@@ -15,6 +15,14 @@ export const aiDisabled = () => process.env.AI_DISABLED === "1" && !process.env.
 
 export class AiError extends Error {}
 
+/** 사용자에게 보여 줄 수 있게 API 오류를 한 줄로 */
+export function friendly(message: string): string {
+  if (/429|RESOURCE_EXHAUSTED|quota/i.test(message)) return "Gemini API 사용 한도를 넘었습니다. 잠시 뒤 다시 시도해 주세요.";
+  if (/503|UNAVAILABLE|overloaded/i.test(message)) return "Gemini 서버가 혼잡합니다. 잠시 뒤 다시 시도해 주세요.";
+  if (/검증 실패/.test(message)) return `AI 응답 형식이 맞지 않았습니다 (${message.slice(0, 120)})`;
+  return message.slice(0, 160);
+}
+
 async function geminiJson(contents: Parameters<ReturnType<typeof getGemini>["models"]["generateContent"]>[0]["contents"], schema: Record<string, unknown>, thinking = ThinkingLevel.MINIMAL) {
   // 심사 플로우 전체가 3분 안에 끝나야 해서 생각 수준을 낮춘다 (형식은 스키마+코드 검증이 지킨다)
   const res = await getGemini().models.generateContent({
@@ -240,11 +248,12 @@ export async function analyzeVideo(video: { bytes: Buffer; mimeType: string } | 
       );
       return { data: validateAnalysis(raw), engine: GEMINI_MODEL };
     } catch (err) {
-      noteGeminiError(err);
       lastError = (err as Error).message;
+      console.warn(`[ai] Gemini 영상 분석 시도 ${attempt + 1} 실패:`, lastError.slice(0, 300));
+      if (noteGeminiError(err)) throw new AiError(friendly(lastError)); // 한도 초과면 재시도해도 소용없음
     }
   }
-  throw new AiError(lastError);
+  throw new AiError(friendly(lastError));
 }
 
 /** e2e 전용. 화면에는 엔진이 '테스트 모드'로 표시된다 */

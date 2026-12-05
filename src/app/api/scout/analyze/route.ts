@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { SavedAnalysis } from "@/lib/scout/analysis";
-import { aiDisabled, analyzeVideo } from "@/lib/scout/ai";
+import { aiDisabled, analyzeVideo, friendly } from "@/lib/scout/ai";
 import { playerId } from "@/lib/scout/csv";
 import { loadPlayers, loadVideos } from "@/lib/scout/data";
 import { dbUpsert } from "@/lib/scout/db";
@@ -13,7 +13,7 @@ const MIME: Record<string, string> = { ".mp4": "video/mp4", ".webm": "video/webm
 async function loadVideoBytes(src: string, origin: string) {
   const mimeType = MIME[path.extname(new URL(src, origin).pathname).toLowerCase()] ?? "video/mp4";
   if (src.startsWith("/") && !src.startsWith("/api/")) {
-    const local = await readFile(path.join(process.cwd(), "public", src)).catch(() => null);
+    const local = await readFile(path.join(/*turbopackIgnore: true*/ process.cwd(), "public", src)).catch(() => null);
     if (local) return { bytes: local, mimeType };
   }
   const res = await fetch(new URL(src, origin));
@@ -48,6 +48,6 @@ export async function POST(req: Request) {
     return Response.json({ analysis: saved, elapsedMs: Date.now() - started });
   } catch (err) {
     console.warn("[analyze] 실패:", (err as Error).message);
-    return Response.json({ error: `영상 분석에 실패했습니다 (재시도 포함 2회). ${(err as Error).message.slice(0, 200)}` }, { status: 502 });
+    return Response.json({ error: `영상 분석에 실패했습니다. ${friendly((err as Error).message)}` }, { status: 502 });
   }
 }

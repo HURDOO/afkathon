@@ -21,10 +21,11 @@ export interface DemoVideo {
  * '테스트투수01' 같은 픽스처가 배포 화면에 절대 나오지 않게 한다.
  */
 export const fixturesEnabled = () => process.env.SCOUT_FIXTURES === "1" && !process.env.VERCEL;
-const dir = () => path.join(process.cwd(), fixturesEnabled() ? "fixtures" : "data");
+const file = (name: "players.csv" | "videos.json") =>
+  fixturesEnabled() ? path.join(process.cwd(), "fixtures", name) : path.join(process.cwd(), "data", name);
 
 export async function loadPlayers(): Promise<{ players: Player[]; errors: string[] }> {
-  const text = await readFile(path.join(dir(), "players.csv"), "utf8").catch(() => "");
+  const text = await readFile(file("players.csv"), "utf8").catch(() => "");
   if (!text.trim()) return { players: [], errors: [] };
   const result = importPlayersCsv(text);
   if (result.errors.length) console.warn("[players.csv] 건너뛴 행:", result.errors);
@@ -32,7 +33,7 @@ export async function loadPlayers(): Promise<{ players: Player[]; errors: string
 }
 
 export async function loadVideos(): Promise<DemoVideo[]> {
-  const text = await readFile(path.join(dir(), "videos.json"), "utf8").catch(() => "[]");
+  const text = await readFile(file("videos.json"), "utf8").catch(() => "[]");
   try {
     return JSON.parse(text) as DemoVideo[];
   } catch {
