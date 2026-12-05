@@ -2,11 +2,11 @@
 
 import { useMemo, useSyncExternalStore } from "react";
 import { LIVE_GAME } from "@/data/demo";
-import type { GameEvent, LiveGame } from "@/lib/game-sim";
+import type { DraftEvent, GameEvent, LiveGame } from "@/lib/game-sim";
 
 // 해커톤 초안: 기록원이 추가한 타석은 이 브라우저의 localStorage에만 둔다.
 // 여러 기기에서 공유하려면 이 파일만 DB 호출로 바꾼다.
-const KEY = "afk.liveGame.g1.v2";
+const KEY = "afk.liveGame.g1.v3";
 const EVENT = "afk:live-game";
 
 function read(): string {
@@ -50,16 +50,19 @@ export function useLiveGame(): { game: LiveGame; addedIds: Set<string> } {
   }, [raw]);
 }
 
-/** 기록을 추가하고 새 기록의 id를 돌려준다 */
-export function addEvent(event: Omit<GameEvent, "id">): string {
-  const id = `rec-${Date.now()}`;
-  write([...(JSON.parse(read()) as GameEvent[]), { ...event, id }]);
-  return id;
+/** 기록 여러 개를 한 묶음으로 추가하고, 새 기록들의 id를 돌려준다 */
+export function addEvents(drafts: DraftEvent[]): string[] {
+  const batch = `rec-${Date.now()}`;
+  const events = drafts.map((d, i) => ({ ...d, id: `${batch}-${i}`, batch }) as GameEvent);
+  write([...(JSON.parse(read()) as GameEvent[]), ...events]);
+  return events.map((e) => e.id);
 }
 
-/** 이 브라우저에서 추가한 마지막 기록만 취소할 수 있다 */
-export function undoLastEvent() {
-  write((JSON.parse(read()) as GameEvent[]).slice(0, -1));
+/** 이 브라우저에서 추가한 마지막 묶음만 취소할 수 있다 */
+export function undoLastBatch() {
+  const list = JSON.parse(read()) as GameEvent[];
+  const last = list.at(-1)?.batch;
+  write(last ? list.filter((e) => e.batch !== last) : list.slice(0, -1));
 }
 
 export function resetAddedEvents() {

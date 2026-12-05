@@ -1,4 +1,4 @@
-import type { GameEvent, LiveGame } from "@/lib/game-sim";
+import type { GameEvent, LiveGame, PitchType } from "@/lib/game-sim";
 import type { Game, PlateAppearance, Pitcher, ResultType, Runners } from "@/lib/types";
 
 // 데모용 가상 선수·구단. 실존 선수·구단과 무관하다.
@@ -40,13 +40,11 @@ export const GAMES: Game[] = [
 
 // ── 진행 중인 경기 (기록원 화면). 강태윤이 성수 언더독스 선발. ──────────────
 let evSeq = 0;
-const ev = (result: ResultType, detail: string, videoTime: number | null = null): GameEvent => ({
-  id: `g1e${++evSeq}`,
-  result,
-  detail,
-  videoTime,
-  source: "recorder",
-});
+const id = () => `g1e${++evSeq}`;
+const base = (videoTime: number | null = null) => ({ id: id(), videoTime, source: "recorder" as const });
+const ev = (result: ResultType, detail: string, videoTime: number | null = null): GameEvent => ({ ...base(videoTime), kind: "pa", result, detail });
+const p = (...pitches: PitchType[]): GameEvent[] => pitches.map((pitch) => ({ ...base(), kind: "pitch", pitch }));
+const B = "ball", S = "called_strike", F = "foul";
 
 export const LIVE_GAME: LiveGame = {
   gameId: "g1",
@@ -61,20 +59,26 @@ export const LIVE_GAME: LiveGame = {
     pitcherId: "p1",
   },
   events: [
-    // 1회초
-    ev("BB", "볼넷", 5), ev("HIT", "좌전 안타", 15), ev("K", "헛스윙 삼진", 25), ev("OUT", "유격수 병살타", 36),
+    // 1회초 (투구 기록 예시: 서지호 볼넷은 4구째 볼로 자동 처리)
+    ...p(B, S, B, B), { ...base(5), kind: "pitch", pitch: "ball" },
+    ...p(F), ev("HIT", "좌전 안타", 15),
+    ...p(S, F, B), { ...base(25), kind: "pitch", pitch: "swinging_strike" },
+    ev("OUT", "유격수 병살타", 36),
     // 1회말
     ev("HIT", "중전 안타"), ev("HIT", "2루타"), ev("OUT", "중견수 뜬공"), ev("HIT", "우전 안타"), ev("K", "헛스윙 삼진"), ev("OUT", "3루수 땅볼"),
     // 2회초
-    ev("OUT", "2루수 뜬공", 48), ev("BB", "볼넷", 58), ev("K", "루킹 삼진", 70), ev("HIT", "좌전 안타", 82), ev("K", "헛스윙 삼진", 92),
+    ev("OUT", "2루수 뜬공", 48), ev("BB", "볼넷", 58), ev("K", "루킹 삼진", 70),
+    { ...base(76), kind: "running", play: "stolen_base", detail: "2루 도루 성공", moves: [{ from: "1", to: "2" }] },
+    ev("HIT", "좌전 안타", 82), ev("K", "헛스윙 삼진", 92),
     // 2회말
     ev("OUT", "유격수 땅볼"), ev("K", "헛스윙 삼진"), ev("OUT", "좌익수 뜬공"),
     // 3회초
     ev("HIT", "중전 안타", 104), ev("OUT", "우익수 뜬공", 114), ev("BB", "볼넷", 124), ev("HIT", "2루타", 136), ev("K", "루킹 삼진", 146), ev("OUT", "유격수 땅볼", 158),
     // 3회말
     ev("BB", "볼넷"), ev("K", "헛스윙 삼진"), ev("HIT", "홈런"), ev("OUT", "중견수 뜬공"), ev("OUT", "2루수 땅볼"),
-    // 4회초 (진행 중)
+    // 4회초 (진행 중: 8번 오세훈 타석 1-2)
     ev("K", "헛스윙 삼진", 170),
+    ...p(B, S, F),
   ],
 };
 

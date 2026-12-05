@@ -35,12 +35,6 @@ export type PlateAppearance = {
   source: Source;
 };
 
-/** 기록원 입력 한 줄을 구조화한 결과 (AI 또는 규칙 파서). */
-export type ParsedRecord = Pick<
-  PlateAppearance,
-  "inning" | "half" | "outs" | "runners" | "batter" | "result" | "detail"
->;
-
 export const RESULT_LABEL: Record<ResultType, string> = {
   K: "삼진",
   BB: "볼넷",

@@ -32,38 +32,66 @@ test("핵심 플로우: 체험하기 → 위기 상황 프리셋 → 장면 재�
   expect(errors).toEqual([]);
 });
 
-test("경기 기록: 버튼 한 번으로 상황이 바뀌고 스카우트 화면에 붙는다", async ({ page }, testInfo) => {
+test("경기 기록: 투구 버튼으로 볼카운트가 쌓이고 삼진이 스카우트 화면에 붙는다", async ({ page }, testInfo) => {
   const errors = trackErrors(page);
   await page.goto("/record");
 
   const situation = page.getByRole("region", { name: "현재 상황" });
+  const panel = page.getByRole("region", { name: "기록 입력" });
   await expect(situation).toContainText("4회초");
-  await expect(situation).toContainText("8번 오세훈");
-  await expect(page.getByRole("region", { name: "스코어보드" })).toContainText("한강 블루윙스");
+  await expect(panel.getByRole("heading")).toContainText("8번 오세훈 타석 1-2");
   await page.screenshot({ path: testInfo.outputPath("record.png"), fullPage: true });
 
-  await page.getByRole("button", { name: "볼넷", exact: true }).click();
-  await expect(page.getByRole("status")).toContainText("8번 오세훈 볼넷 기록됨 · 영상 2:58에 연결");
-  await expect(situation).toContainText("9번 임도윤");
+  await panel.getByRole("button", { name: "볼", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("볼 기록됨 · 지금 4회초 1아웃 2-2");
 
-  // 말로 기록 (CI에는 Gemini 키가 없어 규칙 파서로 처리)
-  await page.getByPlaceholder("예: 우중간 2루타").fill("우중간 2루타");
-  await page.getByRole("button", { name: "AI로 기록" }).click();
-  await expect(page.getByRole("status")).toContainText("9번 임도윤 2루타 기록됨");
-  await expect(page.getByRole("region", { name: "4회초" })).toContainText("AI 기록: “우중간 2루타”");
+  await panel.getByRole("button", { name: "헛스윙", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("→ 8번 오세훈 헛스윙 삼진");
+  await expect(panel.getByRole("heading")).toContainText("9번 임도윤 타석 0-0");
 
-  // 취소하면 직전 상태로
-  await page.getByRole("button", { name: "취소" }).click();
-  await expect(situation).toContainText("9번 임도윤");
-
-  await expect(page.getByRole("status")).toContainText("마지막 기록을 취소했습니다");
-
-  // 영상 시점을 직접 넣고 기록 → 스카우트 화면으로 이동
-  await page.getByPlaceholder("영상 시점 (예: 2:58)").fill("2:50");
-  await page.getByRole("button", { name: "헛스윙 삼진" }).click();
   await page.getByRole("link", { name: /스카우트 화면에서 이 장면 보기/ }).click();
   await expect(page).toHaveURL(/\/scout\?new=/);
   await expect(page.getByRole("region", { name: "강태윤" }).getByText("방금 기록")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("경기 기록: 말로 기록하고 확인 카드에서 주자 이동을 고쳐 확정", async ({ page }, testInfo) => {
+  const errors = trackErrors(page);
+  await page.goto("/record");
+  const input = page.getByPlaceholder("예: 좌중간 2루타, 1루 주자 홈인");
+  const situation = page.getByRole("region", { name: "현재 상황" });
+
+  // 오세훈 타석을 끝내고 임도윤 출루
+  await page.getByRole("button", { name: "헛스윙", exact: true }).click();
+  await input.fill("우전 안타");
+  await page.getByRole("button", { name: "AI로 정리" }).click();
+  const card = page.getByRole("region", { name: "기록 확인" });
+  await expect(card.getByRole("group", { name: "타자 임도윤" }).getByRole("button", { name: "1루", pressed: true })).toBeVisible();
+  await card.getByRole("button", { name: "확정" }).click();
+  await expect(situation.locator("title", { hasText: "1루 임도윤" })).toHaveCount(1);
+
+  // 도루
+  await input.fill("2루 도루 성공");
+  await page.getByRole("button", { name: "AI로 정리" }).click();
+  await expect(card).toContainText("도루");
+  await card.getByRole("button", { name: "확정" }).click();
+  await expect(situation.locator("title", { hasText: "2루 임도윤" })).toHaveCount(1);
+
+  // 2루타 + 주자 홈인, 확인 카드에서 타자를 3루로 수정
+  await input.fill("좌중간 2루타, 2루 주자 홈인");
+  await page.getByRole("button", { name: "AI로 정리" }).click();
+  await expect(card.getByRole("group", { name: "2루 주자 임도윤" }).getByRole("button", { name: "홈", pressed: true })).toBeVisible();
+  await card.getByRole("group", { name: "타자 서지호" }).getByRole("button", { name: "3루" }).click();
+  await expect(card.getByLabel("기록 후 상황")).toContainText("주자 3루");
+  await expect(card.getByLabel("기록 후 상황")).toContainText("+1점");
+  await page.screenshot({ path: testInfo.outputPath("confirm.png"), fullPage: true });
+  await card.getByRole("button", { name: "확정" }).click();
+  await expect(page.getByRole("region", { name: "스코어보드" })).toContainText("2");
+  await expect(situation.locator("title", { hasText: "3루 서지호" })).toHaveCount(1);
+
+  // 취소하면 직전 상태로
+  await page.getByRole("button", { name: "취소" }).click();
+  await expect(situation.locator("title", { hasText: "2루 임도윤" })).toHaveCount(1);
   expect(errors).toEqual([]);
 });
 
