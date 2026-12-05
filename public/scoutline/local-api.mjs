@@ -2,7 +2,7 @@
 // Vercel 서버리스에서는 서버 메모리 세션과 별도 SMTP 포트를 쓸 수 없으므로,
 // 브라우저마다 상태를 localStorage에 두고 메일은 "시연 수신함"에 저장한다(실제 발송 없음).
 import { seedPlayers } from './data/players.mjs';
-import { interpretCriteria, searchPlayers } from './lib/scouting.mjs';
+import { interpretCriteria, parseQuery, searchPlayers } from './lib/scouting.mjs';
 import { DEMO_VIDEO } from './video-analysis.mjs';
 
 const STORAGE_KEY = 'scoutline.demo.state.v1';
@@ -157,6 +157,7 @@ function snapshot() {
     mailConfigured: true,
     publicDemo: true,
     maxUpload: 0,
+    ai: { enabled: true },
   });
 }
 
@@ -387,9 +388,45 @@ function handle(route, method, input) {
   throw new RequestError(404, '요청한 기능을 찾을 수 없습니다.');
 }
 
+// AI 호출만 서버 Route Handler로 보낸다 (키는 서버에만 있다). 실패하면 규칙 해석으로 계속한다.
+async function postJson(url, body) {
+  const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!response.ok) throw new Error(`AI 요청 실패 (${response.status})`);
+  return response.json();
+}
+
+async function aiSearch(query) {
+  let criteria;
+  let interpretation;
+  try {
+    ({ criteria, interpretation } = await postJson('/api/scoutline/interpret', { query }));
+  } catch {
+    criteria = parseQuery(query);
+    interpretation = { engine: 'rule', model: null, fallback: false, notice: 'AI 응답을 받지 못해 규칙 기반으로 조건을 해석했습니다.', summary: '' };
+  }
+  criteria = interpretCriteria(query, criteria);
+  return structuredClone({ criteria, interpretation, ...searchPlayers(availablePlayers(), criteria) });
+}
+
+async function aiBrief(input) {
+  const query = text(input.query, 500);
+  if (!query || !input.criteria) throw new RequestError(400, '브리핑할 검색 조건이 필요합니다.');
+  const criteria = interpretCriteria(query, input.criteria);
+  const { results } = searchPlayers(availablePlayers(), criteria);
+  try {
+    return await postJson('/api/scoutline/brief', { query, criteria, results: results.slice(0, criteria.maxResults ?? 5) });
+  } catch {
+    return { brief: null };
+  }
+}
+
 /** fetch 대신 쓰는 시연 API. 서버판과 같은 경로·응답 형식을 유지한다. */
 export async function localApi(route, { method = 'GET', payload } = {}) {
   const input = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
+  if (route === '/api/search' && method === 'POST' && !input.criteria && input.ai !== false && text(input.query, 500)) {
+    return aiSearch(text(input.query, 500));
+  }
+  if (route === '/api/brief' && method === 'POST') return aiBrief(input);
   return handle(route, method, input);
 }
 
