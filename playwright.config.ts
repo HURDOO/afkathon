@@ -1,7 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
 
 // 심사 로봇 흉내: 데스크톱 브라우저로 핵심 플로우 + 모바일 스크린샷 1장 (루브릭 A1·A2).
-const baseURL = process.env.E2E_BASE_URL ?? "http://localhost:3000";
+const localNextURL = "http://127.0.0.1:4200";
+const baseURL = process.env.E2E_BASE_URL ?? localNextURL;
 const localScoutlineURL = "http://127.0.0.1:4201";
 
 export default defineConfig({
@@ -15,7 +16,12 @@ export default defineConfig({
   webServer: [
     ...(process.env.E2E_BASE_URL
       ? []
-      : [{ command: "pnpm build && pnpm start", url: baseURL, reuseExistingServer: true, timeout: 180_000 }]),
+      : [{
+          command: "pnpm build && pnpm start --hostname 127.0.0.1 --port 4200",
+          url: localNextURL,
+          reuseExistingServer: false,
+          timeout: 180_000,
+        }]),
     ...(process.env.SCOUTLINE_E2E_BASE_URL
       ? []
       : [{
