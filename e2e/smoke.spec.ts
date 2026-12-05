@@ -8,7 +8,7 @@ test("첫 화면이 에러 없이 뜨고 체험 버튼이 있다", async ({ page
   page.on("pageerror", (e) => errors.push(e.message));
 
   await page.goto("/");
-  await expect(page.getByRole("button", { name: "예시 데이터로 체험하기" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "예시 데이터로 체험하기" })).toHaveAttribute("href", "/scoutline");
 
   await page.screenshot({ path: testInfo.outputPath("home.png"), fullPage: true });
   expect(errors).toEqual([]);

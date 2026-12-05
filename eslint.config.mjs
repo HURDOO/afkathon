@@ -12,7 +12,7 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
-    "standalone/scoutline/public/media/movenet/**",
+    "public/scoutline/media/movenet/**",
   ]),
 ]);
 
