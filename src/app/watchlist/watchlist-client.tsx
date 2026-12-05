@@ -2,12 +2,14 @@
 import Link from "next/link";
 import { WatchButton } from "@/components/scout/recommendation-card";
 import { fmt } from "@/lib/scout/metrics";
+import { useSourceLabel } from "@/lib/scout/use-meta";
 import { usePlayers } from "@/lib/scout/use-players";
 import { useWorkspace } from "@/lib/scout/workspace";
 
 export function WatchlistClient() {
   const w = useWorkspace();
   const { players } = usePlayers();
+  const sourceLabel = useSourceLabel();
   if (!w.watchlist.length) return <p className="text-sm text-zinc-500">관심 선수가 없습니다. 추천 카드의 ‘☆ 관심 선수에 추가’를 누르면 여기에 모입니다.</p>;
   if (!players) return <p className="text-sm text-zinc-500">불러오는 중…</p>;
   const list = w.watchlist.map((id) => players.find((p) => p.id === id)).filter((p) => !!p);
@@ -36,7 +38,7 @@ export function WatchlistClient() {
           })}
         </tbody>
       </table>
-      <p className="mt-2 text-xs text-zinc-500">비율 지표는 각 선수의 이닝 표본 기준 · 출처: 공식 기록</p>
+      <p className="mt-2 text-xs text-zinc-500">비율 지표는 각 선수의 이닝 표본 기준 · 출처: {sourceLabel}</p>
     </div>
   );
 }

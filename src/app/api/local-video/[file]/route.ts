@@ -1,14 +1,18 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { connection } from "next/server";
-import { fixturesEnabled } from "@/lib/scout/data";
+import { localVideoDir } from "@/lib/scout/data";
 
-// e2e·로컬 데모 전용 테스트 패턴 영상. 배포(Vercel)에서는 404.
+// 로컬 묶음(fixtures·samples)의 영상. 배포(Vercel)에서는 항상 404.
 // 사파리(iOS)는 Range 요청에 206으로 답해야 영상을 재생한다.
-export async function GET(req: Request) {
+export async function GET(req: Request, ctx: RouteContext<"/api/local-video/[file]">) {
   await connection(); // 빌드 때 404로 굳지 않게 요청 시점에 판단
-  if (!fixturesEnabled()) return new Response("Not found", { status: 404 });
-  const bytes = await readFile(path.join(process.cwd(), "fixtures", "videos", "fixture-clip.mp4"));
+  const dir = localVideoDir();
+  const name = path.basename((await ctx.params).file);
+  if (!dir || !/^[\w.-]+\.mp4$/.test(name)) return new Response("Not found", { status: 404 });
+  const bytes = await readFile(path.join(dir, name)).catch(() => null);
+  if (!bytes) return new Response("Not found", { status: 404 });
+
   const size = bytes.length;
   const base = { "Content-Type": "video/mp4", "Accept-Ranges": "bytes", "Cache-Control": "no-store" };
   const m = req.headers.get("range")?.match(/^bytes=(\d*)-(\d*)$/);

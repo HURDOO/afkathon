@@ -5,6 +5,7 @@ import { AnalysisView } from "@/components/scout/analysis-view";
 import { WatchButton } from "@/components/scout/recommendation-card";
 import { SegmentPlayer, SegmentPlayerProvider } from "@/components/scout/segment-player";
 import { fmt } from "@/lib/scout/metrics";
+import { useSourceLabel } from "@/lib/scout/use-meta";
 import { usePlayers } from "@/lib/scout/use-players";
 import { useWorkspace } from "@/lib/scout/workspace";
 
@@ -12,6 +13,7 @@ export function PlayerClient() {
   const { id } = useParams<{ id: string }>();
   const { players, error } = usePlayers();
   const w = useWorkspace();
+  const sourceLabel = useSourceLabel();
   if (error) return <p role="alert">선수 정보를 불러오지 못했습니다.</p>;
   if (!players) return <p className="text-sm text-zinc-500">불러오는 중…</p>;
   const p = players.find((x) => x.id === id);
@@ -33,7 +35,7 @@ export function PlayerClient() {
         </header>
 
         <section aria-label="공식 기록" className="flex flex-col gap-2">
-          <h2 className="font-bold">공식 기록</h2>
+          <h2 className="font-bold">{sourceLabel}</h2>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[480px] text-center text-sm tabular-nums">
               <thead className="text-xs text-zinc-500"><tr>{["경기", "이닝", "탈삼진", "볼넷", "피안타", "자책점"].map((h) => <th key={h} className="py-1 font-medium">{h}</th>)}</tr></thead>
@@ -45,7 +47,7 @@ export function PlayerClient() {
               <div key={k as string} className="rounded-lg bg-zinc-100 py-1.5 dark:bg-zinc-900"><dt className="text-zinc-500">{k}</dt><dd className="font-semibold">{fmt(v as number | null)}</dd></div>
             ))}
           </dl>
-          <p className="text-xs text-zinc-500">비율 지표는 {m.inningsLabel}이닝 표본으로 코드가 계산 · 출처: <a href={p.sourceUrl} className="underline">공식 기록</a></p>
+          <p className="text-xs text-zinc-500">비율 지표는 {m.inningsLabel}이닝 표본으로 코드가 계산 · 출처: <a href={p.sourceUrl} className="underline">{sourceLabel}</a></p>
         </section>
 
         <section aria-label="추천 사유" className="flex flex-col gap-2">

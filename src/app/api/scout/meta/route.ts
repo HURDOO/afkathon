@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 import { dbConfigured } from "@/lib/scout/db";
-import { loadPlayers, loadVideos, fixturesEnabled } from "@/lib/scout/data";
+import { dataset, loadPlayers, loadVideos, SOURCE_LABEL } from "@/lib/scout/data";
 import { mailConfigured } from "@/lib/scout/mail";
 
 export async function GET() {
@@ -13,6 +13,8 @@ export async function GET() {
     mailTo: process.env.MAIL_TO_DEFAULT ?? "",
     mailConfigured: mailConfigured(),
     dbConfigured: dbConfigured(),
-    fixtures: fixturesEnabled(),
+    dataset: dataset(),
+    sourceLabel: SOURCE_LABEL[dataset()],
+    fixtures: dataset() === "fixtures",
   });
 }

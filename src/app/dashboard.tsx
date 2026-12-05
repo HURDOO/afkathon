@@ -21,7 +21,7 @@ export function Dashboard() {
     <div className="flex flex-col gap-3">
       {meta && (
         <p className="text-xs text-zinc-500">
-          공식 기록 선수 {meta.playerCount}명 · 데모 영상 {meta.videoCount}개{meta.fixtures ? " · 테스트 픽스처 모드" : ""}
+          {meta.sourceLabel} 선수 {meta.playerCount}명 · 데모 영상 {meta.videoCount}개
           {meta.playerCount === 0 && " — 공식 기록(data/players.csv)이 아직 비어 있어 추천 결과가 나오지 않습니다."}
         </p>
       )}

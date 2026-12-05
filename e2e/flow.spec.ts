@@ -34,7 +34,7 @@ test("STEP 1: 체험하기 → 추천 받기 → 해석된 조건·추천 목록
   await expect(list).toContainText("표본 부족으로 제외");
   const first = list.getByRole("article").first();
   await expect(first).toContainText("미측정");
-  await expect(first).toContainText("공식 기록");
+  await expect(first).toContainText("출처:");
   await expect(first).toContainText("이닝 표본");
   if (local) {
     await expect(first).toContainText("테스트투수01");
@@ -80,7 +80,7 @@ test("STEP 2: 데모 영상 분석 → 구간 재생 → 선수 프로필 저장
 
   await result.getByRole("button", { name: /0:03\.0–0:05\.0/ }).click();
   await expect(page.getByText("재생 중: 테스트투수07 투구 #2")).toBeVisible();
-  await expect(page.locator("video")).toHaveAttribute("src", "/api/fixture-video");
+  await expect(page.locator("video")).toHaveAttribute("src", "/api/local-video/fixture-clip.mp4");
   await page.screenshot({ path: testInfo.outputPath("step2.png"), fullPage: true });
   expect(errors).toEqual([]);
 });

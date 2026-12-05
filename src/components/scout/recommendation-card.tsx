@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { fmt } from "@/lib/scout/metrics";
 import type { Evaluation, RankChange } from "@/lib/scout/recommend";
+import { useSourceLabel } from "@/lib/scout/use-meta";
 import { updateWorkspace, useWorkspace } from "@/lib/scout/workspace";
 import { SegmentButton } from "./segment-player";
 
@@ -40,6 +41,7 @@ export function WatchButton({ playerId }: { playerId: string }) {
 
 export function RecommendationCard({ e, reason, reasonError, change, highlightReason }: { e: Evaluation; reason?: string; reasonError?: string | null; change?: RankChange; highlightReason?: boolean }) {
   const m = e.metrics;
+  const sourceLabel = useSourceLabel();
   return (
     <article aria-label={`${e.rank}위 ${e.name}`} className={`flex flex-col gap-3 rounded-2xl border p-4 ${change && (change.before !== change.after || change.reasonChanged) ? "border-amber-400 ring-1 ring-amber-300 dark:border-amber-600" : "border-zinc-200 dark:border-zinc-800"}`}>
       <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -61,7 +63,7 @@ export function RecommendationCard({ e, reason, reasonError, change, highlightRe
           </div>
         ))}
       </dl>
-      <p className="-mt-1 text-xs text-zinc-500">비율 지표는 모두 {m.inningsLabel}이닝 표본 · 출처: <a href={e.sourceUrl} className="underline">공식 기록</a></p>
+      <p className="-mt-1 text-xs text-zinc-500">비율 지표는 모두 {m.inningsLabel}이닝 표본 · 출처: <a href={e.sourceUrl} className="underline">{sourceLabel}</a></p>
 
       <div className={`rounded-lg px-3 py-2 text-sm ${highlightReason ? "bg-amber-50 dark:bg-amber-950/40" : "bg-zinc-50 dark:bg-zinc-900/60"}`}>
         <span className="mr-1 text-xs font-semibold text-zinc-500">추천 사유{highlightReason ? " (갱신)" : ""}</span>
@@ -75,7 +77,7 @@ export function RecommendationCard({ e, reason, reasonError, change, highlightRe
         {e.prefs.map((p) => (
           <li key={p.key} className="flex flex-wrap items-center gap-x-2 gap-y-1">
             {p.score === null ? <span className="rounded bg-zinc-200 px-1.5 text-xs font-semibold text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">미측정</span> : <span className="w-9 text-right font-semibold tabular-nums">{p.score}</span>}
-            <span>{p.label} <span className="text-zinc-500">(가중치 {p.weight}% · {p.source})</span></span>
+            <span>{p.label} <span className="text-zinc-500">(가중치 {p.weight}% · {p.source === "공식 기록" ? sourceLabel : p.source})</span></span>
             <span className="basis-full pl-11 text-xs text-zinc-500">{p.value}</span>
             {p.evidence.length > 0 && (
               <span className="flex basis-full flex-wrap gap-1 pl-11">

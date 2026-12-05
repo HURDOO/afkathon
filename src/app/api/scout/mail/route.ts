@@ -1,4 +1,5 @@
 import { aiDisabled } from "@/lib/scout/ai";
+import { dataset, SOURCE_LABEL } from "@/lib/scout/data";
 import { dbUpsert, dbWasSent } from "@/lib/scout/db";
 import { mailConfigured, renderMail, sendMail, type MailReport } from "@/lib/scout/mail";
 import { hash } from "@/lib/scout/recommend";
@@ -20,7 +21,7 @@ export async function POST(req: Request) {
   }
 
   const origin = new URL(req.url).origin;
-  const html = renderMail(reports, origin, body.trigger ?? "새 데이터로 저장된 조건을 다시 평가한 결과입니다.");
+  const html = renderMail(reports, origin, body.trigger ?? "새 데이터로 저장된 조건을 다시 평가한 결과입니다.", SOURCE_LABEL[dataset()]);
   const subject = `[AI 스카우팅] 추천 리포트 · ${players.slice(0, 3).join(", ")}${players.length > 3 ? ` 외 ${players.length - 3}명` : ""}`;
 
   let status: "sent" | "failed" | "test_mode";

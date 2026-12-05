@@ -10,7 +10,7 @@ const nextConfig: NextConfig = {
     "/api/scout/analyze": ["./node_modules/ffmpeg-static/ffmpeg"],
   },
   serverExternalPackages: ["ffmpeg-static"],
-  outputFileTracingExcludes: { "/**": ["./fixtures/**"] },
+  outputFileTracingExcludes: { "/**": ["./fixtures/**", "./samples/**"] },
   partialPrefetching: true,
   turbopack: {
     rules: {

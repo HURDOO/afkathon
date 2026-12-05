@@ -3,7 +3,7 @@ import path from "node:path";
 import type { SavedAnalysis } from "@/lib/scout/analysis";
 import { analyzeVideo, friendly, videoAiDisabled } from "@/lib/scout/ai";
 import { playerId } from "@/lib/scout/csv";
-import { loadPlayers, loadVideos } from "@/lib/scout/data";
+import { loadPlayers, loadVideos, localVideoDir } from "@/lib/scout/data";
 import { dbUpsert } from "@/lib/scout/db";
 
 export const maxDuration = 180;
@@ -12,6 +12,12 @@ const MIME: Record<string, string> = { ".mp4": "video/mp4", ".webm": "video/webm
 
 async function loadVideoBytes(src: string, origin: string) {
   const mimeType = MIME[path.extname(new URL(src, origin).pathname).toLowerCase()] ?? "video/mp4";
+  // 로컬 묶음(fixtures·samples) 영상은 디스크에서 바로 읽는다 (자기 자신에게 HTTP 요청하지 않음)
+  const local = localVideoDir();
+  if (local && src.startsWith("/api/local-video/")) {
+    const bytes = await readFile(path.join(local, path.basename(src))).catch(() => null);
+    if (bytes) return { bytes, mimeType };
+  }
   if (src.startsWith("/") && !src.startsWith("/api/")) {
     const local = await readFile(path.join(/*turbopackIgnore: true*/ process.cwd(), "public", src)).catch(() => null);
     if (local) return { bytes: local, mimeType };
