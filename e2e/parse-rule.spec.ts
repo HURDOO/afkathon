@@ -8,5 +8,6 @@ test("규칙 파서가 기록원 문장을 구조화한다", () => {
   });
   expect(parseRecordByRule("7회말 1사 만루 밀어내기 볼넷")).toMatchObject({ inning: 7, half: "말", outs: 1, runners: "만루", result: "BB" });
   expect(parseRecordByRule("주자 2루 유격수 땅볼")).toMatchObject({ runners: "2루", result: "OUT", detail: "유격수 땅볼" });
+  expect(parseRecordByRule("우중간 2루타")).toMatchObject({ batter: "", result: "HIT", detail: "2루타" });
   expect(parseRecordByRule("무사 주자 없음 좌전 안타")).toMatchObject({ outs: 0, runners: "없음", result: "HIT", detail: "좌전 안타" });
 });

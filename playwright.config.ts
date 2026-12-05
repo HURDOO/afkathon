@@ -14,5 +14,5 @@ export default defineConfig({
   ],
   webServer: process.env.E2E_BASE_URL
     ? undefined
-    : { command: "pnpm build && pnpm start -p 3100", url: baseURL, reuseExistingServer: !process.env.CI, timeout: 180_000 },
+    : { command: "pnpm build && pnpm start -p 3100", url: baseURL, reuseExistingServer: !process.env.CI, timeout: 180_000, env: { GEMINI_API_KEY: "" } } // 실제 AI 호출 없이 결정적으로 테스트,
 });

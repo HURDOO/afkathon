@@ -27,16 +27,20 @@ export async function POST(req: Request) {
   if (!text?.trim()) return Response.json({ error: "기록 문장을 입력해 주세요." }, { status: 400 });
 
   try {
-    const res = await getGemini().models.generateContent({
-      model: GEMINI_MODEL,
-      contents: PROMPT + text,
-      config: { responseMimeType: "application/json", responseJsonSchema: SCHEMA, temperature: 0 },
-    });
-    const record = JSON.parse(res.text ?? "") as ParsedRecord;
+    const record = await askGemini(text).catch(() => askGemini(text)); // 일시 과부하(503) 대비 1회 재시도
     return Response.json({ record, engine: "gemini" });
   } catch (err) {
     // 키가 없거나 호출 실패 시에도 데모가 멈추지 않도록 규칙 파서로 대체.
     console.warn("[parse-record] Gemini 실패, 규칙 파서 사용:", (err as Error).message);
     return Response.json({ record: parseRecordByRule(text), engine: "rule" });
   }
+}
+
+async function askGemini(text: string): Promise<ParsedRecord> {
+  const res = await getGemini().models.generateContent({
+    model: GEMINI_MODEL,
+    contents: PROMPT + text,
+    config: { responseMimeType: "application/json", responseJsonSchema: SCHEMA, temperature: 0 },
+  });
+  return JSON.parse(res.text ?? "") as ParsedRecord;
 }

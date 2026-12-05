@@ -16,7 +16,9 @@ export function parseRecordByRule(text: string): ParsedRecord {
   const { result, detail } = parseResult(t);
 
   const batterMatch = t.match(/(\d번\s*[가-힣]{2,4}|[가-힣]{2,4})\s*(타자)?\s*(?=[,·]?\s*(헛스윙|루킹|삼진|볼넷|사구|밀어내기|안타|2루타|3루타|홈런|땅볼|뜬공|플라이|병살))/);
-  const batter = batterMatch?.[1]?.trim() ?? "";
+  const candidate = batterMatch?.[1]?.trim() ?? "";
+  // 타구 방향·결과 수식어는 타자 이름이 아니다
+  const batter = /^(좌중간|우중간|좌전|우전|중전|좌익선상|우익선상|투수|포수|유격수|좌익수|중견수|우익수|1루수|2루수|3루수|타자)$/.test(candidate) ? "" : candidate;
 
   return { inning, half, outs, runners, batter, result, detail };
 }
