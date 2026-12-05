@@ -119,7 +119,7 @@ function playerTable(rows, scored = true) {
     <th scope="col">선수</th><th scope="col">유형</th><th scope="col">ERA</th><th scope="col">탈삼진율</th><th scope="col">볼넷 비율</th>
     ${scored ? '<th scope="col">조건 적합도</th>' : '<th scope="col">영상 분석</th>'}<th scope="col"><span class="visually-hidden">관심 선수</span></th>
     </tr></thead><tbody>${rows.map(({ player, score, coverage }) => `<tr>
-    <td><div class="player-cell">${avatar(player)}<div><a class="player-name" href="${playerLink(player.id)}">${escape(player.name)}</a><small>${escape(player.school)} · ${player.grade}학년</small></div></div></td>
+    <td><div class="player-cell">${avatar(player)}<div><a class="player-name" href="${playerLink(player.id)}">${escape(player.name)}</a><small>${escape(player.school)} · ${player.grade}학년${player.fictional ? '' : ' · <span class="badge badge-blue">KBSA 실제</span>'}</small></div></div></td>
     <td><span class="badge badge-muted">${handLabel(player.hand)} 투수</span></td>
     <td>${number(player.records.era, 2)}</td><td>${number(player.records.strikeoutRate, 1)}%</td><td>${number(player.records.walkRate, 1)}%</td>
     <td>${scored ? `<span class="score">${score === null ? '미측정' : `${score}<small>점</small>`}</span>${coverage === null ? '' : `<small class="table-note">근거 ${coverage}%</small>`}` : player.analysis ? '<span class="badge badge-green">분석 완료</span>' : '<span class="muted">영상 없음</span>'}</td>
@@ -160,7 +160,7 @@ function dashboard() {
       <div class="field-art" aria-hidden="true"><span class="field-grid"></span><span class="field-diamond"></span><span class="field-base field-base-1"></span><span class="field-base field-base-2"></span><span class="field-base field-base-3"></span><span class="field-mound"></span><span class="field-trajectory"></span><span class="field-point field-point-1"></span><span class="field-point field-point-2"></span></div>
     </section>
     <section class="stats-grid" aria-label="스카우팅 현황">
-      ${statCard('선수 데이터', model.players.length, '명', '가상 고교 투수', '◎', 'stat-green')}
+      ${statCard('선수 데이터', model.players.length, '명', `KBSA 실제 ${model.players.filter((player) => !player.fictional).length}명 · 가상 ${model.players.filter((player) => player.fictional).length}명`, '◎', 'stat-green')}
       ${statCard('등록 수요', model.demands.length, '건', '저장된 추천 조건', '◫', 'stat-blue')}
       ${statCard('영상 분석 완료', analyses.length, '건', '근거 영상이 있는 선수', '▷', 'stat-purple')}
       ${statCard('관심 선수', model.watchlist.length, '명', '저장한 후보', '☆', 'stat-gold')}
@@ -319,6 +319,18 @@ function evidence(player, analysis) {
   </div>`;
 }
 
+const broadcastTime = (seconds) => [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+  .map((part, index) => (index ? String(part).padStart(2, '0') : String(part))).join(':');
+const BROADCAST_RESULT = { K: '삼진', BB: '볼넷', HIT: '안타', OUT: '범타', ROE: '실책 출루', SAC: '희생번트' };
+
+function broadcastEvidence(broadcast) {
+  return `<section class="panel stack" data-broadcast-evidence>
+      ${section('경기 중계 근거', `${escape(broadcast.date)} · ${escape(broadcast.title)} · ${escape(broadcast.credit)}`, '<span class="badge badge-blue">공식 중계</span>')}
+      <ul class="clip-list">${broadcast.clips.map((clip) => `<li><a class="clip-button" href="${escape(clip.url)}" rel="noreferrer"><span><strong>${escape(clip.label)}</strong><small>${escape(clip.situation)} · ${BROADCAST_RESULT[clip.result] ?? ''}</small></span><time>${broadcastTime(clip.time)}</time></a></li>`).join('')}</ul>
+      <p class="muted">중계 화면의 점수판으로 확인한 타석 시작 시점입니다. 유튜브에서 그 장면부터 재생됩니다.</p>
+    </section>`;
+}
+
 function playerPage(id) {
   const player = model.players.find((candidate) => candidate.id === id);
   if (!player) return empty('선수를 찾을 수 없습니다.', '검색 결과를 다시 확인해 주세요.', link('선수 탐색', '#search'));
@@ -328,16 +340,17 @@ function playerPage(id) {
   const remainder = records.inningsOuts % 3;
   const innings = `${Math.floor(records.inningsOuts / 3)}${remainder ? ` ${remainder}/3` : ''}`;
   return `
-    ${pageIntro(player.name, `${escape(player.school)} · ${player.grade}학년 · ${escape(player.region)} · ${handLabel(player.hand)} 투수`, watchButton(player))}
+    ${pageIntro(player.name, `${escape(player.school)} · ${player.grade}학년 · ${escape(player.region)} · ${handLabel(player.hand)} 투수${player.kbsa ? ` · ${player.kbsa.height}cm / ${player.kbsa.weight}kg` : ''}`, watchButton(player))}
     ${errors()}
     <section class="panel stack">
-      ${section('시즌 경기 기록', escape(player.source), '<span class="badge badge-muted">샘플 기록</span>')}
+      ${section('시즌 경기 기록', escape(player.source), player.fictional ? '<span class="badge badge-muted">샘플 기록</span>' : `<a class="badge badge-blue" href="${escape(player.kbsa.profileUrl)}" rel="noreferrer">KBSA 공식 기록</a>`)}
       <dl class="metric-grid">${metric('평균자책점', number(records.era, 2))}${metric('WHIP', number(records.whip, 2))}${metric('투구 이닝', innings)}${metric('탈삼진', number(records.strikeouts), '개')}${metric('탈삼진율', number(records.strikeoutRate, 1), '%')}${metric('볼넷 비율', number(records.walkRate, 1), '%')}</dl>
     </section>
     ${match ? `<section class="panel stack">
       ${section('추천 근거', '선수 검색에 적용한 조건과 측정값입니다.', `<span class="score">${match.score === null ? '미측정' : `${match.score}점`}</span>`)}
       <ul class="reason-list">${[...match.reasons, ...match.missing].map((reason) => `<li>${escape(reason)}</li>`).join('')}</ul>
     </section>` : ''}
+    ${player.broadcast ? broadcastEvidence(player.broadcast) : ''}
     <section class="panel stack">
       ${section('투구 영상과 분석 결과', '타임스탬프를 선택해 근거 장면을 확인하세요.')}
       ${evidence(player, player.analysis)}

@@ -1,3 +1,5 @@
+import { KBSA_GAME, KBSA_PITCHERS, KBSA_PLATE_APPEARANCES } from './kbsa.mjs';
+
 export const DEMO_PLAYER_ID = 'p01';
 
 const schools = [
@@ -56,7 +58,7 @@ function round(value, places) {
   return Number(value.toFixed(places));
 }
 
-export const seedPlayers = lines.map((line, index) => {
+const fictionalPlayers = lines.map((line, index) => {
   const [name, schoolIndex, grade, hand, number, games, wins, inningsOuts, earnedRuns, hits, walks, strikeouts, batters] = line;
   const [school, region] = schools[schoolIndex];
   const innings = inningsOuts / 3;
@@ -90,3 +92,81 @@ export const seedPlayers = lines.map((line, index) => {
     },
   };
 });
+
+// ── 실제 선수: KBSA 공식 기록 (data/kbsa.mjs) ─────────────────────────────
+// 평균자책점·WHIP는 KBSA가 공개한 값을 그대로 쓴다. 비율 지표는 같은 시즌 숫자로 계산한다.
+
+const KBSA_DETAIL = {
+  삼진: '삼진', '보크,삼진': '삼진', '낫아웃-': '스트라이크아웃 낫아웃', '4구': '볼넷',
+  좌플: '좌익수 뜬공', 중플: '중견수 뜬공', 우플: '우익수 뜬공', 유플: '유격수 뜬공', '2플': '2루수 뜬공',
+  포파플: '포수 파울플라이', 좌파플: '좌익수 파울플라이', '3파플': '3루수 파울플라이',
+  '1땅': '1루수 땅볼', '2땅': '2루수 땅볼', '3땅': '3루수 땅볼', '폭투,2땅': '2루수 땅볼', '3직': '3루수 직선타',
+  좌안: '좌전 안타', 중안: '중전 안타', '중안,도루자': '중전 안타', 우안: '우전 안타', 우중안: '우중간 안타',
+  '1내안': '1루 내야안타', 좌중2: '좌중간 2루타', 좌선2: '좌선상 2루타',
+  투희번: '투수 희생번트', 포희번: '포수 희생번트', '1희번': '1루 희생번트', 투번: '투수 번트 아웃',
+  '1실': '1루수 실책 출루', '중실,주자아웃': '중견수 실책 출루',
+};
+
+/** 이 투수의 타석 중 중계 영상 시점을 확인한 장면 */
+function broadcastClips(name) {
+  const opponent = (half) => (half === '초' ? KBSA_GAME.away.school : KBSA_GAME.home.school);
+  return KBSA_PLATE_APPEARANCES
+    .filter((pa) => pa.pitcher === name && pa.videoTime !== null)
+    .map((pa) => ({
+      label: `${pa.inning}회${pa.half} ${pa.batter} · ${KBSA_DETAIL[pa.raw] ?? pa.raw}`,
+      situation: `${pa.outs}아웃 · ${pa.runners === '없음' ? '주자 없음' : `주자 ${pa.runners}`} · 상대 ${opponent(pa.half)}`,
+      result: pa.result,
+      time: pa.videoTime,
+      url: `https://www.youtube.com/watch?v=${KBSA_GAME.youtubeId}&t=${pa.videoTime}s`,
+    }));
+}
+
+const realPlayers = KBSA_PITCHERS.map((pitcher, index) => {
+  const { season, profile } = pitcher;
+  const [full, rest = '0'] = season.innings.split('.');
+  const inningsOuts = Number(full) * 3 + Number(rest);
+  const innings = inningsOuts / 3;
+  const clips = broadcastClips(pitcher.name);
+  return {
+    id: `k${String(index + 1).padStart(2, '0')}`,
+    name: pitcher.name,
+    school: pitcher.school,
+    region: profile.region,
+    grade: profile.grade,
+    hand: profile.hand,
+    number: pitcher.backNumber,
+    season: season.year,
+    fictional: false,
+    source: `KBSA 공식 기록 · ${season.year} 시즌 (사용 허락)`,
+    kbsa: {
+      personNo: pitcher.id,
+      profileUrl: pitcher.profileUrl,
+      recordUrl: pitcher.recordUrl,
+      birth: profile.birth,
+      height: profile.height,
+      weight: profile.weight,
+    },
+    broadcast: clips.length
+      ? { title: `${KBSA_GAME.league} ${KBSA_GAME.away.school} ${KBSA_GAME.away.runs} : ${KBSA_GAME.home.runs} ${KBSA_GAME.home.school}`, date: KBSA_GAME.date, credit: 'KBSA 공식 유튜브 중계', clips }
+      : null,
+    records: {
+      games: season.games,
+      wins: season.wins,
+      innings,
+      inningsOuts,
+      earnedRuns: season.earnedRuns,
+      hits: season.hits,
+      walks: season.walks,
+      strikeouts: season.strikeouts,
+      batters: profile.batters,
+      era: season.era,
+      whip: season.whip,
+      strikeoutRate: round(100 * season.strikeouts / profile.batters, 1),
+      walkRate: round(100 * season.walks / profile.batters, 1),
+      k9: round(9 * season.strikeouts / innings, 1),
+    },
+  };
+});
+
+// 시연 영상 흐름은 첫 선수(p01)에 묶여 있어 가상 선수를 앞에 둔다
+export const seedPlayers = [...fictionalPlayers, ...realPlayers];

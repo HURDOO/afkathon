@@ -12,7 +12,7 @@ test('recognizes a Korean request for three players and ranks before limiting', 
   const criteria = parseQuery(query);
   const capped = searchPlayers(seedPlayers, criteria);
   const all = searchPlayers(seedPlayers, { ...criteria, maxResults: null });
-  assert.equal(capped.eligibleCount, 19);
+  assert.equal(capped.eligibleCount, 21); // 가상 19명 + KBSA 실제 우투 2명
   assert.deepEqual(capped.results, all.results.slice(0, 3));
 });
 
@@ -29,5 +29,5 @@ test('honors fewer eligible matches, zero and a manual unlimited override', () =
   assert.equal(searchPlayers([], criteria).results.length, 0);
   assert.equal(searchPlayers(seedPlayers, { ...criteria, maxResults: 0 }).results.length, 0);
   assert.equal(interpretCriteria(query, { hand: 'right' }).maxResults, 3);
-  assert.equal(searchPlayers(seedPlayers, interpretCriteria(query, { hand: 'right', maxResults: null })).results.length, 19);
+  assert.equal(searchPlayers(seedPlayers, interpretCriteria(query, { hand: 'right', maxResults: null })).results.length, 21);
 });
