@@ -1,3 +1,4 @@
+import './lib/env.mjs';
 import http from 'node:http';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomUUID } from 'node:crypto';
@@ -10,6 +11,8 @@ import { gzip } from 'node:zlib';
 import { seedPlayers } from './data/players.mjs';
 import { interpretCriteria, searchPlayers } from './lib/scouting.mjs';
 import { mailConfigured, sendReport, validEmail } from './lib/mailer.mjs';
+import { aiStatus } from './lib/ai.mjs';
+import { interpretQuery, scoutingBrief } from './lib/scouting-ai.mjs';
 import { DEMO_VIDEO } from './public/video-analysis.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
@@ -151,11 +154,17 @@ function snapshot() {
     recommendationEligibleCount: recommended.eligibleCount,
     mailConfigured: publicDemo ? demoMail : mailConfigured,
     publicDemo,
+    ai: aiStatus(),
     maxUpload,
   };
 }
 
-function buildReport(current, demand, trigger, { updatedPlayerId, previousPlayers, previewOnly = false } = {}) {
+function engineLabel({ engine, model, fallback }) {
+  if (engine === 'gemini') return `Gemini (${model})`;
+  return `Claude (${model})${fallback ? ' · 폴백' : ''}`;
+}
+
+function buildReport(current, demand, trigger, { updatedPlayerId, previousPlayers, previewOnly = false, brief = null } = {}) {
   const reportBaseUrl = demoContext.getStore()?.baseUrl || baseUrl;
   const requestedCount = demand.criteria.maxResults ?? undefined;
   const reportLimit = requestedCount ?? 5;
@@ -180,9 +189,20 @@ function buildReport(current, demand, trigger, { updatedPlayerId, previousPlayer
     `추천 ${selected.length}명 (${requested}, 조건 충족 ${eligibleCount}명)`,
     '', '선수 및 경기 기록은 샘플 데이터입니다.', '',
   ];
+  const briefs = new Map((brief?.players ?? []).map((item) => [item.id, item]));
+  if (brief) {
+    lines.push(
+      `AI 스카우팅 브리핑 · ${engineLabel(brief)}`,
+      ...(brief.notice ? [`안내: ${brief.notice}`] : []),
+      brief.overview, `다음 단계: ${brief.nextStep}`,
+      'AI 브리핑은 아래 기록과 근거만으로 작성한 초안이며 최종 판단은 스카우터가 합니다.', '',
+    );
+  }
   selected.forEach(({ player, score, reasons, missing }) => {
+    const note = briefs.get(player.id);
     lines.push(
       `${player.name} · ${player.school} · ${player.grade}학년 · ${player.hand === 'right' ? '우완' : '좌완'}`,
+      ...(note ? [`AI 요약: ${note.headline}`, ...note.strengths.map((item) => `AI 강점: ${item}`), ...note.checkpoints.map((item) => `AI 확인할 점: ${item}`)] : []),
       `조건 적합도 ${score === null ? '미측정' : `${score}점`}, 평균자책점 ${player.records.era}, 탈삼진 ${player.records.strikeouts}, 볼넷 ${player.records.walks}`,
       ...reasons,
       ...(missing.length ? [`미측정: ${missing.join(', ')}`] : []),
@@ -488,12 +508,34 @@ async function handle(request, response) {
     const input = await jsonBody(request);
     const query = text(input.query, 500);
     if (!query && !input.criteria) throw new RequestError(400, '찾고 싶은 선수의 조건을 입력해 주세요.');
+    if (input.criteria) {
+      const criteria = interpretCriteria(query, input.criteria);
+      json(response, { criteria, ...searchPlayers(availablePlayers(), criteria) });
+      return;
+    }
+    const { criteria, interpretation } = await interpretQuery(query, { useAi: input.ai !== false });
+    json(response, { criteria, interpretation, ...searchPlayers(availablePlayers(), criteria) });
+    return;
+  }
+  if (route === '/api/brief' && method === 'POST') {
+    const input = await jsonBody(request);
+    const query = text(input.query, 500);
+    if (!query || !input.criteria) throw new RequestError(400, '브리핑할 검색 조건이 필요합니다.');
     const criteria = interpretCriteria(query, input.criteria);
-    json(response, { criteria, ...searchPlayers(availablePlayers(), criteria) });
+    const { results } = searchPlayers(availablePlayers(), criteria);
+    json(response, { brief: await scoutingBrief(query, criteria, results) });
     return;
   }
   if (route === '/api/demands' && method === 'POST') {
     const input = await jsonBody(request);
+    let brief = null;
+    if (!input.activateId && text(input.query, 500)) {
+      const query = text(input.query, 500);
+      const criteria = interpretCriteria(query, input.criteria);
+      const { results } = searchPlayers(availablePlayers(), criteria);
+      const reportLimit = criteria.maxResults ?? 5;
+      brief = await scoutingBrief(query, criteria, results.slice(0, reportLimit));
+    }
     const active = await updateState((current) => {
       if (input.activateId) {
         const demand = current.demands.find(({ id }) => id === input.activateId);
@@ -510,7 +552,7 @@ async function handle(request, response) {
       if (!demand) {
         demand = { id, query, criteria, createdAt: now() };
         current.demands.unshift(demand);
-        buildReport(current, demand, 'demand');
+        buildReport(current, demand, 'demand', { brief });
       }
       current.activeDemandId = demand.id;
       return demand;

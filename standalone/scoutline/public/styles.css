@@ -598,3 +598,11 @@ legend { padding-inline: 5px; color: var(--secondary); font-size: 13px; font-wei
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; }
 }
+
+.ai-note { display: grid; gap: 6px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 9px; background: #f7faf8; font-size: 13px; line-height: 1.6; }
+.ai-note .badge { justify-self: start; }
+.ai-notice { padding: 8px 10px; border-radius: 7px; background: #f1f4f2; color: var(--secondary); font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; }
+.ai-notice-fallback { background: #fff5dc; color: #6a4810; border: 1px solid #f0dda5; }
+.ai-overview { font-size: 14px; line-height: 1.7; word-break: keep-all; }
+.ai-players { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.ai-players > li { display: grid; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 14px; }

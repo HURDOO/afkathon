@@ -1,3 +1,4 @@
 .env
 .scoutline/
 node_modules/
+.env.local
