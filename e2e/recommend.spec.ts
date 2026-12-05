@@ -59,4 +59,8 @@ test("조건 JSON 검증: 잘못된 값은 거절, 가중치는 합 100으로 �
   const c = validateCriteria({ required: {}, preferences: [{ key: "control", weight: 1 }, { key: "strikeout", weight: 1 }, { key: "traffic", weight: 1 }] });
   expect(c.preferences.map((p) => p.weight)).toEqual([34, 33, 33]);
   expect(c.required.minInnings).toBe(10);
+  // 선호 조건이 없으면 오류 대신 기본 가중치
+  const d = validateCriteria({ required: { throws: "L" }, preferences: [], summary: "좌완 투수" });
+  expect(d.preferences.map((p) => p.key)).toEqual(["control", "strikeout", "run_prevention"]);
+  expect(d.summary).toContain("기본 가중치");
 });

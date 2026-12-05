@@ -1,7 +1,7 @@
 import type { SavedAnalysis } from "@/lib/scout/analysis";
 import { validateCriteria } from "@/lib/scout/criteria";
 import { loadPlayers } from "@/lib/scout/data";
-import { writeReasons } from "@/lib/scout/ai";
+import { friendly, writeReasons } from "@/lib/scout/ai";
 import { recommend } from "@/lib/scout/recommend";
 
 // 필터·점수·순위는 코드(recommend), 사유 문장만 AI(writeReasons).
@@ -40,7 +40,7 @@ export async function POST(req: Request) {
       reasonEngine = r.engine;
     } catch (err) {
       console.warn("[recommend] 사유 생성 실패:", (err as Error).message);
-      reasonError = "AI가 추천 사유를 쓰지 못했습니다 (재시도 포함 2회 실패). 점수와 근거는 코드가 계산한 그대로입니다.";
+      reasonError = `AI가 추천 사유를 쓰지 못했습니다 (${friendly((err as Error).message)}). 순위·점수·근거는 코드가 계산한 그대로이니 그대로 보셔도 됩니다.`;
     }
   }
   return Response.json({ criteria, recommendation: rec, reasons, reasonEngine, reasonError });

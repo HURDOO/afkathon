@@ -1,4 +1,4 @@
-import { parseCriteria } from "@/lib/scout/ai";
+import { friendly, parseCriteria } from "@/lib/scout/ai";
 
 export async function POST(req: Request) {
   const { text } = (await req.json().catch(() => ({}))) as { text?: string };
@@ -8,6 +8,6 @@ export async function POST(req: Request) {
     return Response.json({ criteria: data, engine });
   } catch (err) {
     console.warn("[criteria] 실패:", (err as Error).message);
-    return Response.json({ error: `AI가 조건을 해석하지 못했습니다 (재시도 포함 2회 실패). 잠시 뒤 다시 눌러 주세요.` }, { status: 502 });
+    return Response.json({ error: `AI가 조건을 해석하지 못했습니다. ${friendly((err as Error).message)} 잠시 뒤 다시 눌러 주세요.` }, { status: 502 });
   }
 }

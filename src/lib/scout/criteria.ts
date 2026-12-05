@@ -29,6 +29,13 @@ export interface Criteria {
   summary: string;
 }
 
+/** 선호 조건을 말하지 않았을 때 쓰는 기본 가중치 */
+export const DEFAULT_PREFERENCES: { key: PrefKey; weight: number }[] = [
+  { key: "control", weight: 35 },
+  { key: "strikeout", weight: 35 },
+  { key: "run_prevention", weight: 30 },
+];
+
 export const DEMO_QUERY = "고교 2학년 이하 우완 투수 중 제구력과 탈삼진 능력이 좋고 투구폼이 안정적인 선수";
 
 /** LLM 출력 검증. 형식이 틀리면 이유와 함께 throw */
@@ -63,8 +70,12 @@ export function validateCriteria(raw: unknown): Criteria {
     if (typeof q.weight !== "number" || !(q.weight > 0)) fail(`${String(q.key)} 가중치는 양수`);
     return { key: q.key as PrefKey, weight: q.weight as number };
   });
-  if (preferences.length === 0) fail("선호 조건이 하나도 없음");
-  const summary = typeof o.summary === "string" ? o.summary : "";
+  let summary = typeof o.summary === "string" ? o.summary : "";
+  // 문장에 선호 조건이 없으면(예: "2학년 좌완 투수") 기본 가중치로 순위를 낸다. 화면에 그렇게 적는다
+  if (preferences.length === 0) {
+    preferences.push(...DEFAULT_PREFERENCES);
+    summary = `${summary ? summary + " " : ""}(선호 조건이 없어 기본 가중치 적용: 제구력·탈삼진·실점 억제)`;
+  }
   return { required: { minGrade, maxGrade, throws: throws as Throws | null, minInnings: minInningsRaw as number }, preferences: normalizeWeights(preferences), summary };
 }
 
