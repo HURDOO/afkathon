@@ -1,0 +1,227 @@
+"use client";
+
+import { useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { GAMES, PITCHERS, PLATE_APPEARANCES } from "@/data/demo";
+import { useSavedRecords } from "@/lib/saved-records";
+import {
+  RESULT_LABEL,
+  formatTime,
+  hasRunners,
+  isScoringPosition,
+  type Game,
+  type PlateAppearance,
+  type ResultType,
+} from "@/lib/types";
+import { Chip } from "@/components/chip";
+
+type Situation = "all" | "runners" | "scoring";
+type Range = "recent3" | "all";
+
+const SITUATIONS: { value: Situation; label: string }[] = [
+  { value: "all", label: "모든 상황" },
+  { value: "runners", label: "주자 있을 때" },
+  { value: "scoring", label: "득점권" },
+];
+const RESULTS: ResultType[] = ["K", "BB", "HIT", "OUT"];
+const CLIP_SECONDS = 12; // 한 타석 구간 길이
+
+const gameById = new Map(GAMES.map((g) => [g.id, g]));
+
+export function ScoutBoard() {
+  const newId = useSearchParams().get("new");
+  const saved = useSavedRecords();
+  const all = useMemo(() => [...PLATE_APPEARANCES, ...saved], [saved]);
+
+  const [situation, setSituation] = useState<Situation>("all");
+  const [results, setResults] = useState<Set<ResultType>>(new Set(["K", "BB"]));
+  const [range, setRange] = useState<Range>("recent3");
+  const [playing, setPlaying] = useState<PlateAppearance | null>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+
+  const toggleResult = (r: ResultType) =>
+    setResults((prev) => {
+      const next = new Set(prev);
+      if (next.has(r)) next.delete(r);
+      else next.add(r);
+      return next;
+    });
+
+  function play(pa: PlateAppearance) {
+    const video = videoRef.current;
+    const src = gameById.get(pa.gameId)?.video?.src;
+    if (!video || !src || pa.videoTime == null) return;
+    setPlaying(pa);
+    const start = () => {
+      video.currentTime = pa.videoTime!;
+      void video.play().catch(() => {});
+    };
+    if (video.getAttribute("src") !== src) {
+      video.setAttribute("src", src);
+      video.addEventListener("loadedmetadata", start, { once: true });
+      video.load();
+    } else start();
+  }
+
+  function onTimeUpdate() {
+    const video = videoRef.current;
+    if (video && playing?.videoTime != null && video.currentTime >= playing.videoTime + CLIP_SECONDS) {
+      video.pause();
+    }
+  }
+
+  const playingGame = playing ? gameById.get(playing.gameId) : null;
+  const playingPitcher = playing ? PITCHERS.find((p) => p.id === playing.pitcherId) : null;
+
+  return (
+    <div className="flex flex-col gap-6">
+      <section aria-label="조건" className="flex flex-col gap-3 rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
+        <FilterRow label="상황">
+          {SITUATIONS.map((s) => (
+            <Chip key={s.value} pressed={situation === s.value} onClick={() => setSituation(s.value)}>
+              {s.label}
+            </Chip>
+          ))}
+        </FilterRow>
+        <FilterRow label="결과">
+          {RESULTS.map((r) => (
+            <Chip key={r} pressed={results.has(r)} onClick={() => toggleResult(r)}>
+              {RESULT_LABEL[r]}
+            </Chip>
+          ))}
+        </FilterRow>
+        <FilterRow label="범위">
+          <Chip pressed={range === "recent3"} onClick={() => setRange("recent3")}>최근 3경기</Chip>
+          <Chip pressed={range === "all"} onClick={() => setRange("all")}>전체 경기</Chip>
+        </FilterRow>
+      </section>
+
+      <section aria-label="영상" className="sticky top-0 z-10 -mx-4 bg-background px-4 pb-2 sm:static sm:mx-0 sm:px-0">
+        <div className="overflow-hidden rounded-xl bg-black">
+          <video ref={videoRef} className="aspect-video max-h-[45vh] w-full" controls muted playsInline onTimeUpdate={onTimeUpdate} />
+        </div>
+        <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400" aria-live="polite">
+          {playing && playingGame && playingPitcher ? (
+            <>
+              <b className="text-foreground">재생 중: {playingPitcher.name}</b> · {playingGame.date} vs {playingGame.opponent} ·{" "}
+              {playing.inning}회{playing.half} {playing.detail} · {formatTime(playing.videoTime!)}부터 ·{" "}
+              <SourceBadge game={playingGame} />
+            </>
+          ) : (
+            "아래 타석을 누르면 그 장면부터 재생됩니다."
+          )}
+        </p>
+      </section>
+
+      <div className="grid gap-6 md:grid-cols-2">
+        {PITCHERS.map((pitcher) => {
+          const games = GAMES.filter((g) => g.pitcherId === pitcher.id).sort((a, b) => b.date.localeCompare(a.date));
+          const gameIds = new Set((range === "recent3" ? games.slice(0, 3) : games).map((g) => g.id));
+          const matches = all
+            .filter((pa) => pa.pitcherId === pitcher.id && gameIds.has(pa.gameId) && results.has(pa.result))
+            .filter((pa) =>
+              situation === "runners" ? hasRunners(pa.runners) : situation === "scoring" ? isScoringPosition(pa.runners) : true,
+            )
+            .sort((a, b) => {
+              const ga = gameById.get(a.gameId)!.date;
+              const gb = gameById.get(b.gameId)!.date;
+              return gb.localeCompare(ga) || a.inning - b.inning;
+            });
+          const withVideo = matches.filter((pa) => pa.videoTime != null && gameById.get(pa.gameId)?.video);
+
+          return (
+            <section key={pitcher.id} aria-label={pitcher.name} className="flex flex-col gap-3">
+              <header>
+                <h2 className="text-xl font-bold">
+                  {pitcher.name} <span className="text-base font-normal text-zinc-500">{pitcher.hand} · {pitcher.age}세</span>
+                </h2>
+                <p className="text-sm text-zinc-500">{pitcher.note}</p>
+              </header>
+              <p className="rounded-lg bg-zinc-100 px-3 py-2 text-sm dark:bg-zinc-900">
+                조건에 맞는 타석 <b>{matches.length}개</b> 중 영상 연결 <b>{withVideo.length}개</b>
+                {matches.length > 0 && (
+                  <span className="text-zinc-500">
+                    {" "}· {RESULTS.filter((r) => results.has(r)).map((r) => `${RESULT_LABEL[r]} ${matches.filter((m) => m.result === r).length}`).join(" · ")}
+                  </span>
+                )}
+              </p>
+              <ul className="flex flex-col gap-2">
+                {matches.map((pa) => (
+                  <PaRow key={pa.id} pa={pa} isNew={pa.id === newId} active={playing?.id === pa.id} onPlay={() => play(pa)} />
+                ))}
+                {matches.length === 0 && <li className="text-sm text-zinc-500">조건에 맞는 타석이 없습니다.</li>}
+              </ul>
+            </section>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function FilterRow({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="w-10 shrink-0 text-sm font-medium text-zinc-500">{label}</span>
+      {children}
+    </div>
+  );
+}
+
+function SourceBadge({ game }: { game: Game }) {
+  if (!game.video) return null;
+  const isPlayer = game.video.source === "player";
+  return (
+    <span
+      className={`rounded px-1.5 py-0.5 text-xs font-medium ${
+        isPlayer ? "bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200" : "bg-emerald-100 text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-200"
+      }`}
+    >
+      {game.video.label}
+    </span>
+  );
+}
+
+function PaRow({ pa, active, isNew, onPlay }: { pa: PlateAppearance; active: boolean; isNew: boolean; onPlay: () => void }) {
+  const game = gameById.get(pa.gameId)!;
+  const linked = pa.videoTime != null && game.video;
+  const body = (
+    <>
+      <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <b>{pa.detail}</b>
+        <span className="text-zinc-500">
+          {pa.inning}회{pa.half} · {pa.outs}아웃 · 주자 {pa.runners} · {pa.batter || "타자 미기록"}
+        </span>
+        {isNew && <span className="rounded bg-blue-600 px-1.5 py-0.5 text-xs text-white">방금 기록</span>}
+      </span>
+      <span className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
+        {game.date} vs {game.opponent} · 기록: {pa.source === "recorder" ? "기록원 확인" : "선수 제출"}
+        {linked ? <SourceBadge game={game} /> : <span>영상 없음</span>}
+      </span>
+    </>
+  );
+
+  return (
+    <li>
+      {linked ? (
+        <button
+          type="button"
+          onClick={onPlay}
+          aria-label={`${pa.detail} ${pa.inning}회${pa.half} 장면 재생`}
+          className={`flex w-full items-start justify-between gap-3 rounded-lg border px-3 py-2 text-left transition hover:border-zinc-400 ${
+            active ? "border-blue-600 bg-blue-50 dark:bg-blue-950" : isNew ? "border-blue-400" : "border-zinc-200 dark:border-zinc-800"
+          }`}
+        >
+          <span className="flex flex-col gap-1 text-sm">{body}</span>
+          <span className="shrink-0 rounded-md bg-zinc-900 px-2 py-1 text-xs font-medium text-white dark:bg-white dark:text-black">
+            ▶ {formatTime(pa.videoTime!)}
+          </span>
+        </button>
+      ) : (
+        <div className="flex flex-col gap-1 rounded-lg border border-dashed border-zinc-200 px-3 py-2 text-sm opacity-70 dark:border-zinc-800">
+          {body}
+        </div>
+      )}
+    </li>
+  );
+}

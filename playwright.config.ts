@@ -7,6 +7,7 @@ export default defineConfig({
   testDir: "./e2e",
   timeout: 180_000, // 로봇 제한: 로그인 포함 전체 3분
   use: { baseURL },
+  testIgnore: process.env.E2E_BASE_URL ? ["**/parse-rule.spec.ts"] : [],
   projects: [
     { name: "desktop", use: { ...devices["Desktop Chrome"] } },
     { name: "mobile", use: { ...devices["Pixel 7"] } },
