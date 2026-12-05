@@ -23,6 +23,16 @@ pnpm dev                     # http://localhost:3000
 
 배포된 URL을 테스트하려면 `E2E_BASE_URL=https://... pnpm test:e2e`를 쓰세요.
 
+## Scoutline 시연판
+
+고교 투수 추천, 투구 구간 분석·검수, 시험 SMTP 리포트를 체험할 수 있는 [Scoutline 실행판](standalone/scoutline/README.md)을 포함합니다. 저장소 루트에서 아래 명령을 실행하고 [시연 시작](http://127.0.0.1:4173)을 엽니다.
+
+```bash
+pnpm --dir standalone/scoutline demo
+```
+
+시연판은 등록된 공개 투구 영상과 가상 선수 기록을 사용하며, 기존 Next.js 앱은 위의 `pnpm dev`로 실행합니다.
+
 ## 협업 규칙
 
 - `main`에 직접 push하지 않습니다. `feat/<내용>` 브랜치를 만들고 PR을 올립니다.

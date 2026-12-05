@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>선수 기록표와 메일 작성 비교 환경</title>
+  <style>
+    body { font: 16px system-ui; margin: 26px auto; max-width: 1050px; padding: 0 16px; color: #161616; }
+    section { margin-block: 18px; padding: 12px; border: 1px solid #aaa; }
+    label { display: block; margin-block: 6px; }
+    button { font: inherit; padding: 4px 10px; }
+    table { width: 100%; text-align: left; border-collapse: collapse; }
+    th, td { padding: 4px 6px; border-bottom: 1px solid #ddd; }
+    .rows { max-height: 260px; overflow: auto; }
+    textarea { width: 100%; min-height: 76px; box-sizing: border-box; }
+    input[name=subject] { width: 70%; }
+    #manual-result { margin-block: 8px; }
+  </style>
+</head>
+<body>
+  <h1>선수 기록표와 메일 작성</h1>
+  <p>고교 우완 투수 중 탈삼진 능력이 우수하고 볼넷 비율이 낮은 3명을 골라 추천 리포트를 시험 수신함에 보냅니다.</p>
+  <section>
+    <button id="all" type="button">전체</button>
+    <button id="right" type="button">우완 필터</button>
+    <button id="sort" type="button">기록 점수 내림차순</button>
+    <div class="rows">
+      <table>
+        <thead><tr><th>선택</th><th>선수</th><th>학교</th><th>구분</th><th>ERA</th><th>탈삼진</th><th>볼넷</th><th>K%</th><th>BB%</th><th>점수</th></tr></thead>
+        <tbody id="manual-rows"></tbody>
+      </table>
+    </div>
+    <button id="export" type="button">선택 행 텍스트 만들기</button>
+    <textarea id="exported" readonly aria-label="선택 행 텍스트" hidden></textarea>
+  </section>
+  <form id="manual-mail">
+    <label>수신 <input type="email" value="review@scoutline.test" readonly></label>
+    <label>제목 <input name="subject" required></label>
+    <label>본문 <textarea name="body" required></textarea></label>
+    <button type="submit">시험 수신함으로 발송</button>
+  </form>
+  <p id="manual-result" role="status"></p>
+  <script type="module">
+    const players = await fetch('/records').then((response) => response.json());
+    const rows = document.querySelector('#manual-rows');
+    const selected = new Set();
+    let rightOnly = false;
+    let sorted = false;
+
+    function displayRows() {
+      const visible = rightOnly ? players.filter(({ hand }) => hand === 'right') : [...players];
+      if (sorted) visible.sort((first, second) => second.score - first.score
+        || second.records.innings - first.records.innings || first.id.localeCompare(second.id));
+      rows.replaceChildren();
+      for (const { id, name, school, grade, hand, records, score } of visible) {
+        const row = rows.insertRow();
+        row.dataset.player = id;
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.checked = selected.has(id);
+        input.setAttribute('aria-label', name + ' 선택');
+        input.addEventListener('change', () => input.checked ? selected.add(id) : selected.delete(id));
+        row.insertCell().append(input);
+        [name, school, grade + '학년 ' + (hand === 'right' ? '우완' : '좌완'), records.era,
+          records.strikeouts, records.walks, records.strikeoutRate, records.walkRate, score]
+          .forEach((value) => { row.insertCell().textContent = value; });
+      }
+    }
+    document.querySelector('#all').onclick = () => { rightOnly = false; displayRows(); };
+    document.querySelector('#right').onclick = () => { rightOnly = true; displayRows(); };
+    document.querySelector('#sort').onclick = () => { sorted = true; displayRows(); };
+    document.querySelector('#export').onclick = () => {
+      const text = [...selected].map((id) => {
+        const { name, school, grade, hand, records } = players.find((player) => player.id === id);
+        return [
+          name + ' · ' + school + ' · ' + grade + '학년 · ' + (hand === 'right' ? '우완' : '좌완'),
+          '평균자책점 ' + records.era + ', 탈삼진 ' + records.strikeouts + ', 볼넷 ' + records.walks,
+          '추천 근거 · 탈삼진율 ' + records.strikeoutRate.toFixed(1) + '% · 볼넷 비율 ' + records.walkRate.toFixed(1) + '%',
+        ].join('\n');
+      }).join('\n\n');
+      const exported = document.querySelector('#exported');
+      exported.value = text;
+      exported.hidden = false;
+    };
+    document.querySelector('#manual-mail').onsubmit = async (event) => {
+      event.preventDefault();
+      const result = document.querySelector('#manual-result');
+      const payload = Object.fromEntries(new FormData(event.currentTarget));
+      result.textContent = '발송 중';
+      try {
+        const response = await fetch('/send', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (!response.ok) throw new Error('SMTP 검증 실패');
+        result.textContent = '테스트 SMTP 수신 완료';
+      } catch {
+        result.textContent = '테스트 SMTP 발송 실패';
+      }
+    };
+    displayRows();
+  </script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+pitching-demo.webm
+Tim Peterson's delivery, filmed at Citi Field on June 26, 2018.
+Copyright holder and photographer: D. Benjamin Miller.
+Source: https://commons.wikimedia.org/wiki/File:Tim_Peterson%27s_delivery.webm
+License: CC0 1.0 Universal, https://creativecommons.org/publicdomain/zero/1.0/
+The unmodified footage is used as an example and is linked to a fictional
+player only within the demo workflow.
+
+movenet/model.json and movenet/group1-shard*.bin
+MoveNet.SinglePose.Lightning for TensorFlow.js, version 4, by Google.
+Source: https://www.kaggle.com/models/google/movenet/tfJs/singlepose-lightning/4
+Model card: https://storage.googleapis.com/movenet/MoveNet.SinglePose%20Model%20Card.pdf
+License: Apache License 2.0, included in movenet/LICENSE.txt.
+
+movenet/tf.min.js, movenet/tf-backend-wasm.min.js, and movenet/*.wasm
+TensorFlow.js and its WebAssembly backend, version 4.22.0, by Google.
+Source: https://github.com/tensorflow/tfjs/tree/tfjs-v4.22.0
+License: Apache License 2.0, included in movenet/LICENSE.txt.
