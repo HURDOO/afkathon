@@ -7,12 +7,12 @@ export default defineConfig({
   testDir: "./e2e",
   timeout: 180_000, // 로봇 제한: 로그인 포함 전체 3분
   use: { baseURL },
-  testIgnore: process.env.E2E_BASE_URL ? ["**/parse-rule.spec.ts", "**/game-sim.spec.ts"] : [],
+  testIgnore: process.env.E2E_BASE_URL ? ["**/parse-rule.spec.ts", "**/game-sim.spec.ts", "**/gemini-cooldown.spec.ts"] : [],
   projects: [
     { name: "desktop", use: { ...devices["Desktop Chrome"] } },
     { name: "mobile", use: { ...devices["Pixel 7"] } },
   ],
   webServer: process.env.E2E_BASE_URL
     ? undefined
-    : { command: "pnpm build && pnpm start -p 3100", url: baseURL, reuseExistingServer: !process.env.CI, timeout: 180_000, env: { GEMINI_API_KEY: "" } } // 실제 AI 호출 없이 결정적으로 테스트,
+    : { command: "pnpm build && pnpm start -p 3100", url: baseURL, reuseExistingServer: !process.env.CI, timeout: 180_000, env: { AI_DISABLED: "1" } }, // 실제 AI 호출 없이 규칙 파서로 테스트
 });
