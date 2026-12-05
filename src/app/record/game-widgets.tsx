@@ -78,7 +78,7 @@ export function Scoreboard({ game, state, date }: { game: LiveGame; state: GameS
 function TeamScore({ name, label, score }: { name: string; label: string; score: number }) {
   return (
     <div className="flex flex-col items-center gap-1">
-      <span className="text-4xl font-bold tabular-nums sm:text-5xl">{score}</span>
+      <span key={score} className="animate-pop text-4xl font-bold tabular-nums sm:text-5xl">{score}</span>
       <span className="text-sm font-medium">{name}</span>
       <span className="text-xs text-zinc-400">{label}</span>
     </div>
@@ -89,7 +89,7 @@ function TeamScore({ name, label, score }: { name: string; label: string; score:
 export function Situation({ state, battingTeam }: { state: GameState; battingTeam: string }) {
   return (
     <section aria-label="현재 상황" className="flex items-center gap-4 rounded-2xl border border-zinc-200 p-4 dark:border-zinc-800">
-      <Diamond bases={state.bases} />
+      <Diamond bases={state.bases} scored={{ runs: state.feed.at(-1)?.log.runs ?? 0, key: String(state.feed.length) }} />
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <p className="text-sm text-zinc-500">
           {state.inning}회{state.half} · {battingTeam} 공격
@@ -115,42 +115,52 @@ function CountRow({ label, n, max, color }: { label: string; n: number; max: num
     <span className="flex items-center gap-1.5">
       <span className="w-3 font-bold text-zinc-500">{label}</span>
       {Array.from({ length: max }, (_, i) => (
-        <span key={i} className={`size-3 rounded-full ${i < n ? color : "border border-zinc-300 dark:border-zinc-600"}`} />
+        <span key={i} className={`size-3 rounded-full ${i < n ? `${color} animate-dot-in` : "border border-zinc-300 dark:border-zinc-600"}`} />
       ))}
     </span>
   );
 }
 
-export function Diamond({ bases, size = "w-32" }: { bases: Bases; size?: string }) {
-  // 2루(위) · 3루(왼쪽) · 1루(오른쪽), 주자 이름 표시
-  const spots = [
-    { x: 100, y: 62, label: "1루", name: bases[0], anchor: "middle" as const, ty: 86 },
-    { x: 65, y: 27, label: "2루", name: bases[1], anchor: "middle" as const, ty: 12 },
-    { x: 30, y: 62, label: "3루", name: bases[2], anchor: "middle" as const, ty: 86 },
-  ];
+const BASE_POS = [
+  { x: 100, y: 62, label: "1루" },
+  { x: 65, y: 27, label: "2루" },
+  { x: 30, y: 62, label: "3루" },
+];
+
+export function Diamond({ bases, size = "w-32", scored }: { bases: Bases; size?: string; scored?: { runs: number; key: string } }) {
+  // 주자는 이름을 key로 그려서, 베이스가 바뀌면 그 자리까지 달려간다 (.runner 트랜지션)
+  const runners = bases.flatMap((name, i) => (name ? [{ name, ...BASE_POS[i] }] : []));
   return (
-    <svg viewBox="0 0 130 112" className={`${size} shrink-0`} role="img" aria-label="주자 상황">
-      {spots.map((s) => (
-        <g key={s.label}>
-          <rect
-            x={s.x - 10}
-            y={s.y - 10}
-            width={20}
-            height={20}
-            transform={`rotate(45 ${s.x} ${s.y})`}
-            className={s.name ? "fill-amber-400 stroke-amber-500" : "fill-transparent stroke-zinc-300 dark:stroke-zinc-600"}
-            strokeWidth={2}
-          >
-            <title>{`${s.label} ${s.name ?? "비어 있음"}`}</title>
-          </rect>
-          {s.name && (
-            <text x={s.x} y={s.ty} textAnchor={s.anchor} className="fill-current text-[11px] font-bold">
-              {s.name}
-            </text>
-          )}
+    <svg viewBox="0 0 130 116" className={`${size} shrink-0 overflow-visible`} role="img" aria-label="주자 상황">
+      <path d="M65 27 L100 62 L65 100 L30 62 Z" className="fill-none stroke-zinc-200 dark:stroke-zinc-800" strokeWidth={1.5} />
+      {BASE_POS.map((b, i) => (
+        <rect
+          key={b.label}
+          x={b.x - 9}
+          y={b.y - 9}
+          width={18}
+          height={18}
+          transform={`rotate(45 ${b.x} ${b.y})`}
+          className={bases[i] ? "fill-amber-100 stroke-amber-500 dark:fill-amber-950" : "fill-background stroke-zinc-300 dark:stroke-zinc-600"}
+          strokeWidth={2}
+        >
+          <title>{`${b.label} ${bases[i] ?? "비어 있음"}`}</title>
+        </rect>
+      ))}
+      <path d="M57 96 h16 v6 l-8 7 l-8 -7z" className="fill-zinc-300 dark:fill-zinc-600" />
+      {runners.map((r) => (
+        <g key={r.name} className="runner" style={{ "--x": `${r.x}px`, "--y": `${r.y}px` } as React.CSSProperties}>
+          <circle r={7} className="fill-amber-400 stroke-white dark:stroke-zinc-900" strokeWidth={2} />
+          <text y={r.label === "2루" ? -12 : 21} textAnchor="middle" className="fill-current text-[11px] font-bold">
+            {r.name}
+          </text>
         </g>
       ))}
-      <path d="M57 94 h16 v6 l-8 7 l-8 -7z" className="fill-zinc-300 dark:fill-zinc-600" />
+      {scored && scored.runs > 0 && (
+        <text key={scored.key} x={65} y={92} textAnchor="middle" className="score-float fill-rose-600 text-[15px] font-black">
+          +{scored.runs}
+        </text>
+      )}
     </svg>
   );
 }
@@ -166,7 +176,7 @@ export function PitchSequence({ pitches }: { pitches: PitchType[] }) {
   return (
     <ol className="flex flex-wrap items-center gap-1" aria-label="투구 순서">
       {pitches.map((p, i) => (
-        <li key={i} className={`rounded px-1.5 py-0.5 text-xs ${PITCH_STYLE[p]}`}>
+        <li key={i} className={`animate-fade-up rounded px-1.5 py-0.5 text-xs ${PITCH_STYLE[p]}`}>
           {i + 1} {PITCH_LABEL[p]}
         </li>
       ))}
@@ -221,7 +231,7 @@ export function PlayFeed({ game, state, addedIds }: { game: LiveGame; state: Gam
                 if (item.type === "running") {
                   const r = item.log;
                   return (
-                    <li key={r.eventId} className={`flex items-start gap-3 rounded-lg px-2 py-1.5 text-sm ${isNew ? "bg-blue-50 dark:bg-blue-950/60" : ""}`}>
+                    <li key={r.eventId} className={`flex items-start gap-3 rounded-lg px-2 py-1.5 text-sm ${isNew ? "animate-slide-down bg-blue-50 dark:bg-blue-950/60" : ""}`}>
                       <span className="mt-0.5 shrink-0 rounded border border-dashed border-zinc-400 px-1.5 py-0.5 text-xs font-bold">{r.detail}</span>
                       <span className="flex min-w-0 flex-1 flex-col">
                         <span>
@@ -235,7 +245,7 @@ export function PlayFeed({ game, state, addedIds }: { game: LiveGame; state: Gam
                 }
                 const p = item.log;
                 return (
-                  <li key={p.eventId} className={`flex items-start gap-3 rounded-lg px-2 py-1.5 text-sm ${isNew ? "bg-blue-50 dark:bg-blue-950/60" : ""}`}>
+                  <li key={p.eventId} className={`flex items-start gap-3 rounded-lg px-2 py-1.5 text-sm ${isNew ? "animate-slide-down bg-blue-50 dark:bg-blue-950/60" : ""}`}>
                     <span className={`mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-xs font-bold ${RESULT_STYLE[p.result]}`}>{p.detail}</span>
                     <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                       <span>

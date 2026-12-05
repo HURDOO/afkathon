@@ -3,7 +3,7 @@ import Link from "next/link";
 export default function Home() {
   return (
     <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-10 px-4 py-12">
-      <section className="flex flex-col gap-5">
+      <section className="animate-fade-up flex flex-col gap-5">
         <p className="text-sm font-medium text-zinc-500">독립야구단 트라이아웃 지원자 검토</p>
         <h1 className="text-3xl font-bold leading-tight tracking-tight sm:text-4xl">
           경기 영상 전체를 돌려보지 말고,
@@ -14,7 +14,7 @@ export default function Home() {
           기록원이 경기 중에 남긴 타석 기록이 영상 시점과 연결됩니다. 스카우트는 “주자 있을 때 삼진·볼넷”처럼 상황을 고르면 두 지원자의 해당 장면을 나란히 비교할 수 있어요.
         </p>
         <div>
-          <Link href="/scout" className="inline-block rounded-lg bg-zinc-900 px-6 py-3 font-medium text-white dark:bg-white dark:text-black">
+          <Link href="/scout" className="press inline-block rounded-lg bg-zinc-900 px-6 py-3 font-medium text-white dark:bg-white dark:text-black">
             예시 데이터로 체험하기
           </Link>
         </div>
@@ -42,7 +42,7 @@ export default function Home() {
 
 function RoleCard({ href, who, title, body, cta }: { href: string; who: string; title: string; body: string; cta: string }) {
   return (
-    <Link href={href} className="flex flex-col gap-2 rounded-2xl border border-zinc-200 p-5 hover:border-zinc-400 dark:border-zinc-800">
+    <Link href={href} className="press flex flex-col gap-2 rounded-2xl border border-zinc-200 p-5 transition-shadow hover:border-zinc-400 hover:shadow-md dark:border-zinc-800">
       <span className="text-sm text-zinc-500">{who}</span>
       <span className="text-xl font-bold">{title}</span>
       <span className="text-sm text-zinc-600 dark:text-zinc-400">{body}</span>

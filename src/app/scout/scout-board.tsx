@@ -105,7 +105,7 @@ export function ScoutBoard() {
                   setSituation(p.situation);
                   setResults(new Set(p.results));
                 }}
-                className={`flex flex-col items-start gap-0.5 rounded-xl border-2 px-4 py-3 text-left ${
+                className={`press flex flex-col items-start gap-0.5 rounded-xl border-2 px-4 py-3 text-left hover:-translate-y-0.5 hover:shadow-sm ${
                   active ? "border-blue-600 bg-blue-50 dark:bg-blue-950" : "border-zinc-200 hover:border-zinc-400 dark:border-zinc-800"
                 }`}
               >
@@ -149,6 +149,7 @@ export function ScoutBoard() {
             playsInline
             onTimeUpdate={onTimeUpdate}
           />
+          {playing && <span key={playing.id} aria-hidden className="animate-ring-pulse pointer-events-none absolute inset-0 rounded-xl" />}
           {!playing && (
             <p className="absolute inset-0 flex items-center justify-center px-6 text-center text-sm text-zinc-400">
               아래 목록에서 ▶ 장면 보기를 누르세요
@@ -157,14 +158,14 @@ export function ScoutBoard() {
         </div>
         <p className="min-h-6 text-sm" aria-live="polite">
           {playing && playingGame && playingPitcher && (
-            <>
+            <span key={playing.id} className="animate-fade-up inline">
               <b>재생 중: {playingPitcher.name}</b>
               <span className="text-zinc-500">
                 {" "}· {playingGame.date} vs {playingGame.opponent} · {playing.inning}회{playing.half} {playing.runners === "없음" ? "주자 없음" : `주자 ${playing.runners}`} ·{" "}
                 {playing.detail} · {formatTime(playing.videoTime!)}부터 {CLIP_SECONDS}초{" "}
               </span>
               <SourceBadge game={playingGame} />
-            </>
+            </span>
           )}
         </p>
       </section>
@@ -205,8 +206,8 @@ export function ScoutBoard() {
               )}
 
               <ul className="flex flex-col gap-2">
-                {withVideo.map((pa) => (
-                  <li key={pa.id}>
+                {withVideo.map((pa, i) => (
+                  <li key={`${summary}-${pa.id}`} className="animate-fade-up" style={{ animationDelay: `${i * 40}ms` }}>
                     <PaButton pa={pa} isNew={pa.id === newId} active={playing?.id === pa.id} onPlay={() => play(pa)} />
                   </li>
                 ))}
@@ -236,7 +237,7 @@ export function ScoutBoard() {
 function Stat({ label, value, accent }: { label: string; value: number; accent?: boolean }) {
   return (
     <div className={`rounded-lg px-2 py-2 ${accent ? "bg-blue-50 dark:bg-blue-950" : "bg-zinc-100 dark:bg-zinc-900"}`}>
-      <div className={`text-2xl font-bold tabular-nums ${accent ? "text-blue-700 dark:text-blue-300" : ""}`}>{value}</div>
+      <div key={value} className={`animate-pop text-2xl font-bold tabular-nums ${accent ? "text-blue-700 dark:text-blue-300" : ""}`}>{value}</div>
       <div className="text-xs text-zinc-500">{label}</div>
     </div>
   );
@@ -289,7 +290,7 @@ function PaButton({ pa, active, isNew, onPlay }: { pa: PlateAppearance; active: 
       type="button"
       onClick={onPlay}
       aria-label={`${pa.detail} ${pa.inning}회${pa.half} 장면 보기`}
-      className={`flex w-full items-center gap-3 rounded-lg border px-3 py-2.5 text-left ${
+      className={`press flex w-full items-center gap-3 rounded-lg border px-3 py-2.5 text-left ${
         active ? "border-blue-600 bg-blue-50 dark:bg-blue-950" : isNew ? "border-blue-400" : "border-zinc-200 hover:border-zinc-400 dark:border-zinc-800"
       }`}
     >

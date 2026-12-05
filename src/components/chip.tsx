@@ -5,7 +5,7 @@ export function Chip({ pressed, onClick, children }: { pressed: boolean; onClick
       type="button"
       aria-pressed={pressed}
       onClick={onClick}
-      className={`rounded-full border px-3 py-1.5 text-sm font-medium ${
+      className={`press rounded-full border px-3 py-1.5 text-sm font-medium ${
         pressed
           ? "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-black"
           : "border-zinc-300 hover:border-zinc-500 dark:border-zinc-700"

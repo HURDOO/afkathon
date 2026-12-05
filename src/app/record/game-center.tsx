@@ -102,7 +102,9 @@ export function GameCenter() {
               </button>
             ))}
           </div>
-          {tab === "feed" ? <PlayFeed game={game} state={state} addedIds={addedIds} /> : <PitcherBox game={game} state={state} />}
+          <div key={tab} className="animate-fade-up">
+            {tab === "feed" ? <PlayFeed game={game} state={state} addedIds={addedIds} /> : <PitcherBox game={game} state={state} />}
+          </div>
         </section>
       </div>
     </div>
@@ -196,7 +198,10 @@ function RecordPanel({
     <section aria-label="기록 입력" className="flex flex-col gap-4 rounded-2xl border-2 border-zinc-900 p-4 dark:border-zinc-100">
       <div>
         <h2 className="text-lg font-bold">
-          {state.batter} 타석 <span className="font-mono text-zinc-500">{state.balls}-{state.strikes}</span>
+          {state.batter} 타석{" "}
+          <span key={`${state.balls}-${state.strikes}`} className="animate-pop inline-block font-mono text-zinc-500">
+            {state.balls}-{state.strikes}
+          </span>
         </h2>
         <p className="text-sm text-zinc-500">투구는 버튼으로, 타석 결과·주루 플레이는 말로 기록하세요</p>
       </div>
@@ -208,7 +213,7 @@ function RecordPanel({
             type="button"
             disabled={!!pending}
             onClick={() => commit([{ kind: "pitch", pitch: p }])}
-            className="rounded-lg border border-zinc-300 py-3 text-sm font-medium hover:border-zinc-900 hover:bg-zinc-50 disabled:opacity-40 dark:border-zinc-700 dark:hover:border-zinc-100 dark:hover:bg-zinc-900"
+            className="press rounded-lg border border-zinc-300 py-3 text-sm font-medium hover:border-zinc-900 hover:bg-zinc-50 disabled:opacity-40 dark:border-zinc-700 dark:hover:border-zinc-100 dark:hover:bg-zinc-900"
           >
             {PITCH_LABEL[p]}
           </button>
@@ -243,7 +248,7 @@ function RecordPanel({
                 type="button"
                 onClick={analyze}
                 disabled={busy === "ai"}
-                className="shrink-0 rounded-lg bg-zinc-900 px-3 text-sm font-medium text-white disabled:opacity-50 dark:bg-white dark:text-black"
+                className="press shrink-0 rounded-lg bg-zinc-900 px-3 text-sm font-medium text-white disabled:opacity-50 dark:bg-white dark:text-black"
               >
                 {busy === "ai" ? "정리 중…" : "AI로 정리"}
               </button>
@@ -262,8 +267,9 @@ function RecordPanel({
 
       {message && (
         <div
+          key={message.text}
           role="status"
-          className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-3 py-2 text-sm ${
+          className={`animate-fade-up flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-3 py-2 text-sm ${
             message.error ? "bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-200" : "bg-emerald-50 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100"
           }`}
         >
@@ -340,7 +346,7 @@ function ConfirmCard({
   const conflict = drafts.some((d, i) => d.kind !== "pitch" && applyMoves(befores[i].bases, "타자", effectiveMoves(d, befores[i])).conflict);
 
   return (
-    <section aria-label="기록 확인" className="flex flex-col gap-3 rounded-xl bg-zinc-50 p-3 dark:bg-zinc-900">
+    <section aria-label="기록 확인" className="animate-slide-down flex flex-col gap-3 rounded-xl bg-zinc-50 p-3 dark:bg-zinc-900">
       <div className="flex flex-wrap items-baseline justify-between gap-x-2">
         <h3 className="font-bold">이렇게 기록할까요?</h3>
         <span className="text-xs text-zinc-500">
@@ -378,7 +384,7 @@ function ConfirmCard({
           };
 
           return (
-            <li key={i} className="flex flex-col gap-2 rounded-lg border border-zinc-200 bg-background p-3 text-sm dark:border-zinc-800">
+            <li key={i} className="animate-fade-up flex flex-col gap-2 rounded-lg border border-zinc-200 bg-background p-3 text-sm dark:border-zinc-800" style={{ animationDelay: `${i * 60}ms` }}>
               <div className="flex flex-wrap items-center gap-2">
                 {d.kind === "pa" ? (
                   <>
@@ -414,7 +420,7 @@ function ConfirmCard({
                         type="button"
                         aria-pressed={current === to}
                         onClick={() => setMove(from, to)}
-                        className={`rounded-md border px-2 py-1 text-xs ${
+                        className={`press rounded-md border px-2 py-1 text-xs ${
                           current === to
                             ? to === "OUT"
                               ? "border-red-600 bg-red-600 text-white"
@@ -462,7 +468,7 @@ function ConfirmCard({
           type="button"
           onClick={onConfirm}
           disabled={conflict || drafts.length === 0}
-          className="flex-1 rounded-lg bg-blue-600 py-2.5 font-medium text-white disabled:opacity-40"
+          className="press flex-1 rounded-lg bg-blue-600 py-2.5 font-medium text-white disabled:opacity-40"
         >
           확정
         </button>
