@@ -1,0 +1,219 @@
+import { formatInnings, pitcherLine, type GameState, type LiveGame, type PlayLog } from "@/lib/game-sim";
+import { pitcherName } from "@/data/demo";
+import { formatTime, type ResultType } from "@/lib/types";
+
+// ── 스코어보드 ────────────────────────────────────────────────────────────────
+export function Scoreboard({ game, state, date }: { game: LiveGame; state: GameState; date: string }) {
+  const innings = Math.max(9, state.inning);
+  const cols = Array.from({ length: innings }, (_, i) => i + 1);
+  const rows = [
+    { side: "away" as const, team: game.away, half: "초" },
+    { side: "home" as const, team: game.home, half: "말" },
+  ];
+
+  return (
+    <section aria-label="스코어보드" className="overflow-hidden rounded-2xl bg-zinc-900 text-white">
+      <div className="flex items-center justify-between gap-3 px-4 pt-4 sm:px-6">
+        <span className="flex items-center gap-2 text-sm">
+          <span className="rounded bg-red-600 px-1.5 py-0.5 text-xs font-bold">LIVE</span>
+          <span className="text-zinc-300">{state.inning}회{state.half} 진행 중</span>
+        </span>
+        <span className="text-xs text-zinc-400">{date} · 연습경기</span>
+      </div>
+
+      <div className="flex items-center justify-center gap-4 px-4 py-5 sm:gap-10">
+        <TeamScore name={game.away.name} label="원정" score={state.totals.away.R} />
+        <span className="text-2xl text-zinc-500">:</span>
+        <TeamScore name={game.home.name} label="홈" score={state.totals.home.R} />
+      </div>
+
+      <div className="overflow-x-auto border-t border-white/10">
+        <table className="w-full min-w-[560px] text-center text-sm tabular-nums">
+          <thead className="text-zinc-400">
+            <tr>
+              <th className="px-3 py-2 text-left font-medium">팀</th>
+              {cols.map((n) => (
+                <th key={n} className={`w-8 py-2 font-medium ${n === state.inning ? "text-white" : ""}`}>{n}</th>
+              ))}
+              <th className="w-9 border-l border-white/10 py-2 font-bold text-white">R</th>
+              <th className="w-9 py-2 font-medium">H</th>
+              <th className="w-9 py-2 font-medium">B</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(({ side, team, half }) => (
+              <tr key={side} className="border-t border-white/5">
+                <td className="whitespace-nowrap px-3 py-2 text-left">{team.name}</td>
+                {cols.map((n) => {
+                  const runs = state.lineScore[side][n - 1];
+                  const isNow = n === state.inning && state.half === half;
+                  return (
+                    <td key={n} className={`py-2 ${isNow ? "bg-white/15 font-bold" : ""} ${runs ? "text-white" : "text-zinc-500"}`}>
+                      {runs ?? ""}
+                    </td>
+                  );
+                })}
+                <td className="border-l border-white/10 py-2 font-bold">{state.totals[side].R}</td>
+                <td className="py-2 text-zinc-300">{state.totals[side].H}</td>
+                <td className="py-2 text-zinc-300">{state.totals[side].BB}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+function TeamScore({ name, label, score }: { name: string; label: string; score: number }) {
+  return (
+    <div className="flex flex-col items-center gap-1">
+      <span className="text-4xl font-bold tabular-nums sm:text-5xl">{score}</span>
+      <span className="text-sm font-medium">{name}</span>
+      <span className="text-xs text-zinc-400">{label}</span>
+    </div>
+  );
+}
+
+// ── 현재 상황: 다이아몬드 + 아웃 + 투수 vs 타자 ─────────────────────────────
+export function Situation({ state, battingTeam }: { state: GameState; battingTeam: string }) {
+  return (
+    <section aria-label="현재 상황" className="flex items-center gap-5 rounded-2xl border border-zinc-200 p-4 dark:border-zinc-800">
+      <Diamond bases={state.bases} />
+      <div className="flex min-w-0 flex-col gap-2">
+        <p className="text-sm text-zinc-500">
+          {state.inning}회{state.half} · {battingTeam} 공격
+        </p>
+        <div className="flex items-center gap-2 text-sm">
+          <span className="font-medium">아웃</span>
+          {[0, 1].map((i) => (
+            <span key={i} className={`size-3 rounded-full ${i < state.outs ? "bg-red-500" : "border border-zinc-300 dark:border-zinc-600"}`} />
+          ))}
+          <span className="sr-only">{state.outs}아웃</span>
+        </div>
+        <p className="text-base">
+          <span className="text-zinc-500">투수</span> <b>{pitcherName(state.pitcherId)}</b>
+          <span className="mx-2 text-zinc-400">vs</span>
+          <span className="text-zinc-500">타자</span> <b>{state.batter}</b>
+        </p>
+      </div>
+    </section>
+  );
+}
+
+function Diamond({ bases }: { bases: [boolean, boolean, boolean] }) {
+  // 2루(위) · 3루(왼쪽) · 1루(오른쪽)
+  const base = (x: number, y: number, on: boolean, label: string) => (
+    <rect
+      x={x - 11}
+      y={y - 11}
+      width={22}
+      height={22}
+      transform={`rotate(45 ${x} ${y})`}
+      className={on ? "fill-amber-400 stroke-amber-500" : "fill-transparent stroke-zinc-300 dark:stroke-zinc-600"}
+      strokeWidth={2}
+    >
+      <title>{`${label} ${on ? "주자 있음" : "비어 있음"}`}</title>
+    </rect>
+  );
+  return (
+    <svg viewBox="0 0 120 100" className="w-28 shrink-0" role="img" aria-label="주자 상황">
+      {base(60, 22, bases[1], "2루")}
+      {base(25, 55, bases[2], "3루")}
+      {base(95, 55, bases[0], "1루")}
+      <path d="M52 82 h16 v6 l-8 7 l-8 -7z" className="fill-zinc-300 dark:fill-zinc-600" />
+    </svg>
+  );
+}
+
+// ── 문자중계 ─────────────────────────────────────────────────────────────────
+const RESULT_STYLE: Record<ResultType, string> = {
+  K: "bg-blue-100 text-blue-900 dark:bg-blue-900/50 dark:text-blue-100",
+  BB: "bg-amber-100 text-amber-900 dark:bg-amber-900/50 dark:text-amber-100",
+  HIT: "bg-rose-100 text-rose-900 dark:bg-rose-900/50 dark:text-rose-100",
+  OUT: "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200",
+};
+
+export function PlayFeed({ game, plays, addedIds }: { game: LiveGame; plays: PlayLog[]; addedIds: Set<string> }) {
+  const groups: { key: string; inning: number; half: string; plays: PlayLog[] }[] = [];
+  for (const p of plays) {
+    const key = `${p.inning}${p.half}`;
+    if (groups.at(-1)?.key !== key) groups.push({ key, inning: p.inning, half: p.half, plays: [] });
+    groups.at(-1)!.plays.push(p);
+  }
+  const rawText = new Map(game.events.map((e) => [e.id, e.rawText]));
+
+  return (
+    <div className="flex flex-col gap-5">
+      {groups.reverse().map((g) => {
+        const batting = g.half === "초" ? game.away.name : game.home.name;
+        const runs = g.plays.reduce((s, p) => s + p.runs, 0);
+        return (
+          <section key={g.key} aria-label={`${g.inning}회${g.half}`}>
+            <h3 className="mb-2 flex items-baseline justify-between gap-2 border-b border-zinc-200 pb-1 dark:border-zinc-800">
+              <span className="font-bold">
+                {g.inning}회{g.half} <span className="font-normal text-zinc-500">{batting} 공격</span>
+              </span>
+              <span className="text-xs text-zinc-500">
+                투수 {pitcherName(g.plays[0].pitcherId)} · {runs}실점
+              </span>
+            </h3>
+            <ol className="flex flex-col-reverse gap-1.5">
+              {g.plays.map((p) => (
+                <li key={p.id} className={`flex items-start gap-3 rounded-lg px-2 py-1.5 text-sm ${addedIds.has(p.eventId) ? "bg-blue-50 dark:bg-blue-950/60" : ""}`}>
+                  <span className={`mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-xs font-bold ${RESULT_STYLE[p.result]}`}>{p.detail}</span>
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span>
+                      <b>{p.batter}</b>
+                      {p.runs > 0 && <span className="ml-2 font-bold text-rose-600">+{p.runs}점</span>}
+                    </span>
+                    <span className="text-xs text-zinc-500">
+                      {p.outs}아웃 · 주자 {p.runners}
+                      {rawText.get(p.eventId) && <> · AI 기록: “{rawText.get(p.eventId)}”</>}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-xs text-zinc-500">{p.videoTime != null ? `🎬 ${formatTime(p.videoTime)}` : ""}</span>
+                </li>
+              ))}
+            </ol>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+// ── 투수 기록 ────────────────────────────────────────────────────────────────
+export function PitcherBox({ game, plays }: { game: LiveGame; plays: PlayLog[] }) {
+  const rows = [game.home, game.away].map((t) => ({ team: t.name, id: t.pitcherId, line: pitcherLine(plays, t.pitcherId) }));
+  return (
+    <table className="w-full text-center text-sm tabular-nums">
+      <thead className="text-xs text-zinc-500">
+        <tr className="border-b border-zinc-200 dark:border-zinc-800">
+          <th className="py-2 text-left font-medium">투수</th>
+          <th className="font-medium">이닝</th>
+          <th className="font-medium">타자</th>
+          <th className="font-medium">피안타</th>
+          <th className="font-medium">볼넷</th>
+          <th className="font-medium">삼진</th>
+          <th className="font-medium">실점</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr key={r.id} className="border-b border-zinc-100 dark:border-zinc-900">
+            <td className="py-2 text-left">
+              <b>{pitcherName(r.id)}</b> <span className="text-xs text-zinc-500">{r.team}</span>
+            </td>
+            <td>{formatInnings(r.line.outs)}</td>
+            <td>{r.line.batters}</td>
+            <td>{r.line.H}</td>
+            <td>{r.line.BB}</td>
+            <td className="font-bold">{r.line.K}</td>
+            <td>{r.line.R}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}

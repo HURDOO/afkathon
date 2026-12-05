@@ -11,4 +11,5 @@ export function getGemini() {
   return client;
 }
 
-export const GEMINI_MODEL = process.env.GEMINI_MODEL ?? "gemini-3.8-flash";
+// 빈 문자열(GEMINI_MODEL=)도 기본값으로 처리
+export const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.8-flash";
