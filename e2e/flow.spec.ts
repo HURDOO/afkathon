@@ -71,3 +71,44 @@ test("STEP 2: 데모 영상 분석 → 구간 재생 → 선수 프로필 저장
   await page.screenshot({ path: testInfo.outputPath("step2.png"), fullPage: true });
   expect(errors).toEqual([]);
 });
+
+test("STEP 3: 재추천 결과 보기 → 바뀐 부분 강조 → 메일 발송 → 발송 기록·중복 방지", async ({ page }, testInfo) => {
+  const errors = trackErrors(page);
+  await step1(page);
+  await page.getByRole("button", { name: "분석 실행" }).click();
+  await page.getByRole("link", { name: /재추천 결과 보기/ }).click();
+  await expect(page).toHaveURL(/\/mailing/);
+
+  const changes = page.getByRole("group", { name: "바뀐 부분" });
+  await expect(changes).toContainText("테스트투수07");
+  await expect(changes).toContainText("2위 → 1위");
+  await expect(changes).toContainText("추천 사유 갱신");
+  const top = page.getByRole("region", { name: "재추천 결과" }).getByRole("article").first();
+  await expect(top).toContainText("테스트투수07");
+  await expect(top).toContainText("▲ 1계단");
+  await expect(top.getByRole("button", { name: /▶/ }).first()).toBeVisible(); // 근거 영상 구간
+
+  await expect(page.getByPlaceholder(/받는 사람 이메일/)).toHaveValue("scout@example.com");
+  await page.getByRole("button", { name: "추천 리포트 메일 보내기" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "테스트 모드" })).toBeVisible();
+  const log = page.getByRole("list", { name: "발송 기록" });
+  await expect(log).toContainText("scout@example.com");
+  await expect(log).toContainText("테스트투수07");
+  await page.screenshot({ path: testInfo.outputPath("step3.png"), fullPage: true });
+  expect(errors).toEqual([]);
+});
+
+test("메일 API: 이미 보낸 추천 결과는 다시 보내지 않는다", async ({ request }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop" || !!process.env.E2E_BASE_URL);
+  const body = {
+    to: "scout@example.com",
+    reports: [{ conditionText: "조건", items: [{ rank: 1, name: "테스트투수01", school: "테스트고", grade: 2, throws: "R", innings: "30.1", stats: "", score: 80, coverage: 80, reason: "사유", change: "", unmeasured: [], sourceUrl: "https://example.com", profilePath: "/players/x" }] }],
+  };
+  const first = await (await request.post("/api/scout/mail", { data: body })).json();
+  expect(first.status).toBe("test_mode");
+  const again = await (await request.post("/api/scout/mail", { data: { ...body, sentDigests: [first.digest] } })).json();
+  expect(again.status).toBe("skipped_duplicate");
+  expect(again.digest).toBe(first.digest);
+  const bad = await request.post("/api/scout/mail", { data: { ...body, to: "not-an-email" } });
+  expect(bad.status()).toBe(400);
+});
