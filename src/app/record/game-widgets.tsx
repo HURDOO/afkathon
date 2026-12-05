@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { pitcherName } from "@/data/demo";
 import {
   BASE_LABEL,
@@ -9,6 +10,7 @@ import {
   type GameState,
   type LiveGame,
   type PitchType,
+  type PlayLog,
 } from "@/lib/game-sim";
 import { formatTime, type ResultType } from "@/lib/types";
 
@@ -86,11 +88,26 @@ function TeamScore({ name, label, score }: { name: string; label: string; score:
 }
 
 // ── 현재 상황: 다이아몬드 + B·S·O + 투수 vs 타자 ────────────────────────────
+const BANNER_STYLE: Record<ResultType, string> = {
+  K: "bg-blue-600 text-white",
+  BB: "bg-amber-500 text-white",
+  HIT: "bg-rose-600 text-white",
+  OUT: "bg-zinc-800 text-white",
+};
+
 export function Situation({ state, battingTeam }: { state: GameState; battingTeam: string }) {
+  // 타석이 끝난 순간(타석 수가 늘어난 렌더)에만 결과 배너를 띄운다. 처음 열 때·취소할 때는 띄우지 않는다
+  const [seen, setSeen] = useState(state.plays.length);
+  const [banner, setBanner] = useState<PlayLog | null>(null);
+  if (state.plays.length !== seen) {
+    setSeen(state.plays.length);
+    setBanner(state.plays.length > seen ? state.plays.at(-1)! : null);
+  }
+
   return (
-    <section aria-label="현재 상황" className="flex items-center gap-4 rounded-2xl border border-zinc-200 p-4 dark:border-zinc-800">
+    <section aria-label="현재 상황" className="relative flex items-center gap-4 overflow-hidden rounded-2xl border border-zinc-200 p-4 dark:border-zinc-800">
       <Diamond bases={state.bases} scored={{ runs: state.feed.at(-1)?.log.runs ?? 0, key: String(state.feed.length) }} />
-      <div className="flex min-w-0 flex-1 flex-col gap-2">
+      <div className="relative flex min-w-0 flex-1 flex-col gap-2">
         <p className="text-sm text-zinc-500">
           {state.inning}회{state.half} · {battingTeam} 공격
         </p>
@@ -99,12 +116,30 @@ export function Situation({ state, battingTeam }: { state: GameState; battingTea
           <CountRow label="S" n={state.strikes} max={2} color="bg-amber-400" />
           <CountRow label="O" n={state.outs} max={2} color="bg-red-500" />
         </div>
-        <p className="text-base">
+        <p key={state.batter} className={`text-base ${banner ? "animate-batter-in" : ""}`}>
           <span className="text-zinc-500">투수</span> <b>{pitcherName(state.pitcherId)}</b>
           <span className="mx-2 text-zinc-400">vs</span>
           <span className="text-zinc-500">타자</span> <b>{state.batter}</b>
         </p>
         {state.pitches.length > 0 && <PitchSequence pitches={state.pitches} />}
+
+        {banner && (
+          <div
+            key={banner.eventId}
+            aria-hidden
+            className={`animate-result-banner pointer-events-none absolute -inset-1 flex flex-col justify-center gap-1 rounded-xl px-4 ${BANNER_STYLE[banner.result]}`}
+          >
+            <span className="text-2xl font-black tracking-tight">
+              {banner.detail}
+              {banner.runs > 0 && <span className="ml-2">+{banner.runs}점</span>}
+            </span>
+            <span className="text-sm opacity-90">
+              {banner.batter}
+              {banner.pitches.length > 0 && ` · ${banner.pitches.length}구 ${banner.balls}-${Math.min(banner.strikes, 3)}`}
+            </span>
+            {banner.outsAfter === 3 && <span className="text-sm font-bold">3아웃 · 공수 교대</span>}
+          </div>
+        )}
       </div>
     </section>
   );
