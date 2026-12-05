@@ -1,3 +1,5 @@
+import { localApi } from '/scoutline/local-api.mjs';
+
 const DEMO_PLAYER = 'p01';
 const EXAMPLE = '제구력·탈삼진·투구폼이 좋은 고교 2학년 이하 우완 투수 3명';
 const ALTERNATIVES = ['1학년 좌완 투수 중 탈삼진율이 높은 선수', '볼넷 비율 7% 이하, 탈삼진 50개 이상인 우완 투수'];
@@ -39,7 +41,7 @@ const date = (value) => value ? new Intl.DateTimeFormat('ko-KR', { month: 'short
 const number = (value, digits = 0) => typeof value === 'number' ? value.toFixed(digits) : '–';
 const timestamp = (value) => `${String(Math.floor(value / 60)).padStart(2, '0')}:${(value % 60).toFixed(2).padStart(5, '0')}`;
 const mailStatus = (report) => model.publicDemo && report.status === 'sent'
-  ? '테스트 SMTP 수신 완료' : MAIL_STATUS[report.status];
+  ? '시연 수신함 도착' : MAIL_STATUS[report.status];
 const reportTitle = (report) => ({
   demand: '최초 맞춤 추천', analysis: '영상 분석 후 추천 갱신', review: '영상 검수 후 추천 갱신',
 })[report.trigger];
@@ -56,10 +58,8 @@ async function api(url, options = {}) {
     request.body = JSON.stringify(payload);
     request.headers = { 'Content-Type': 'application/json', ...request.headers };
   }
-  const response = await fetch(url, request);
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error || '요청을 처리할 수 없습니다.');
-  return data;
+  // 서버 대신 브라우저 안의 시연 API가 처리한다 (local-api.mjs).
+  return localApi(url, { method: request.method, payload });
 }
 
 function announce(message) {
@@ -472,7 +472,7 @@ function analysisPage(id) {
       <section class="panel stack">
         ${section('시연 영상')}
         <p class="demo-target"><strong>결과 저장 · ${escape(demoPlayer?.name || '서준혁')} (가상 선수)</strong><span>공개 영상 속 실제 투수와 가상 프로필은 별개입니다.</span></p>
-        <video class="video-player" aria-label="시연 투구 영상" controls playsinline preload="${model.publicDemo ? 'none' : 'metadata'}" src="${escape(demoPlaybackUrl || '/media/pitching-demo.webm')}"></video>
+        <video class="video-player" aria-label="시연 투구 영상" controls playsinline preload="${model.publicDemo ? 'none' : 'metadata'}" src="${escape(demoPlaybackUrl || '/scoutline/media/pitching-demo.webm')}"></video>
         <div class="inline-actions">${button(busy === 'analysis' ? '분석 중…' : demoAnalysis?.video.demo ? '다시 분석' : '영상 분석', 'type="button" data-demo-analysis')}${demoAnalysis?.video.demo ? link('선수 프로필', playerLink(DEMO_PLAYER), 'ghost') : ''}</div>
       </section>
       ${model.publicDemo ? `<section class="panel stack">
@@ -514,7 +514,7 @@ function reportUrl(value) {
 
 function reportVideoHref(line) {
   const url = line && reportUrl(line.slice('영상 근거: '.length));
-  if (!url || !/^\/(?:media\/[a-z\d_.-]+|uploads\/[a-f\d]{64})\.(?:webm|mp4|ogg)$/i.test(url.pathname)) return null;
+  if (!url || !/^\/scoutline\/media\/[a-z\d_.-]+\.(?:webm|mp4|ogg)$/i.test(url.pathname)) return null;
   const range = /^#t=(\d+(?:\.\d+)?),(\d+(?:\.\d+)?)$/.exec(url.hash);
   if (!range || Number(range[2]) <= Number(range[1])) return null;
   return url.pathname + url.hash;
@@ -536,7 +536,7 @@ function readReportEntries(report) {
     const details = candidates.slice(index + 2, end);
     const profileIndex = details.findIndex((line) => line.startsWith('선수 상세: '));
     const profile = profileIndex >= 0 ? reportUrl(details[profileIndex].slice('선수 상세: '.length)) : null;
-    const playerId = profile?.pathname === '/' && /^#player\/([a-z\d_-]+)$/i.exec(profile.hash)?.[1];
+    const playerId = profile?.pathname === '/scoutline/' && /^#player\/([a-z\d_-]+)$/i.exec(profile.hash)?.[1];
     if (playerId && !entries.some((entry) => entry.playerId === playerId)) {
       const evidence = details.slice(0, profileIndex).filter(Boolean);
       entries.push({
@@ -578,7 +578,7 @@ function mailingPage(id) {
         ${!model.publicDemo && model.mailConfigured && ['preview', 'failed'].includes(activeReport.status) ? button(activeReport.status === 'failed' ? '다시 발송' : '발송', `type="button" data-send="${activeReport.id}"`) : ''}</div>`,
     )}
     ${activeReport.error ? `<p class="error">${escape(activeReport.error)}</p>` : ''}
-    ${activeReport.testReceipt ? `<p class="muted" data-test-receipt>테스트 수신함 본문 일치 · 수신 확인값 ${escape(activeReport.testReceipt.slice(0, 12))}</p>` : ''}
+    ${activeReport.testReceipt ? `<p class="muted" data-test-receipt>시연 수신함 본문 일치 · 확인값 ${escape(activeReport.testReceipt.slice(0, 12))}</p>` : ''}
     ${mailPlayerList(activeReport)}
   </section>`;
   return `
@@ -591,7 +591,7 @@ function mailingPage(id) {
           ${section('리포트 기록', model.reports.length ? `${model.reports.length}건` : '')}
           ${model.reports.length ? `<ul class="activity-list report-list">${model.reports.map((report) => `<li class="activity-item"><a href="#mailing/${report.id}" ${report.id === activeReport?.id ? 'aria-current="true"' : ''}>${reportTitle(report)}<small>${date(report.createdAt)} · ${report.playerCount}명</small></a><span class="badge ${report.status === 'sent' ? 'badge-green' : 'badge-muted'}">${mailStatus(report)}</span></li>`).join('')}</ul>` : empty('리포트가 없습니다.', '추천 조건을 저장하면 리포트가 생성됩니다.', link('추천 조건 찾기', '#search', 'primary'))}
         </section>
-        ${model.publicDemo ? `<section class="panel stack">${section('시연 수신함', '시연 메일은 테스트 SMTP로 전달됩니다.')}</section>` : `<form class="panel stack" id="mail-settings">
+        ${model.publicDemo ? `<section class="panel stack">${section('시연 수신함', '시연 메일은 이 브라우저의 시연 수신함에 저장됩니다. 실제 메일은 보내지 않습니다.')}</section>` : `<form class="panel stack" id="mail-settings">
           ${section('수신 설정', '', `<span class="badge ${model.mailConfigured ? 'badge-green' : 'badge-muted'}">${model.mailConfigured ? 'SMTP 연결됨' : 'SMTP 설정 필요'}</span>`)}
           <label class="field"><span class="field-label">수신 이메일</span><input type="email" name="email" maxlength="254" value="${escape(settings.email)}" placeholder="scout@example.com" autocomplete="email"></label>
           <label class="checkline"><input type="checkbox" name="enabled" ${settings.enabled ? 'checked' : ''}><span>새 리포트 자동 수신</span></label>
@@ -733,7 +733,7 @@ function readCriteria(form) {
 }
 
 function loadAnalysis() {
-  analysisModule ??= import('/video-analysis.mjs').catch((error) => {
+  analysisModule ??= import('/scoutline/video-analysis.mjs').catch((error) => {
     analysisModule = undefined;
     throw error;
   });

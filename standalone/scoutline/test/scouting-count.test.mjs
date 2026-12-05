@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { seedPlayers } from '../data/players.mjs';
-import { interpretCriteria, parseQuery, searchPlayers } from '../lib/scouting.mjs';
+import { seedPlayers } from '../../../public/scoutline/data/players.mjs';
+import { interpretCriteria, parseQuery, searchPlayers } from '../../../public/scoutline/lib/scouting.mjs';
 
 const query = '고교 우완 투수 중 탈삼진 능력이 우수하고 볼넷 비율이 낮은 3명을 추천해줘';
 

@@ -6,7 +6,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 
-const origin = new URL(process.argv[2] || 'http://127.0.0.1:4197').origin;
+// 사용법: node verify-review.mjs <Next 앱 주소> (예: https://afkathon.vercel.app). Scoutline은 /scoutline 에서 연다.
+const origin = new URL(process.argv[2] || 'http://127.0.0.1:3000').origin;
+const STATE_KEY = 'scoutline.demo.state.v1';
 const mobileRun = process.argv.includes('--mobile');
 const chromePath = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const profile = await mkdtemp(join(tmpdir(), 'scoutline-review-'));
@@ -126,7 +128,7 @@ try {
     width: mobileRun ? 390 : 1360, height: mobileRun ? 844 : 900, deviceScaleFactor: 1, mobile: mobileRun,
   });
   const started = performance.now();
-  await send('Page.navigate', { url: origin });
+  await send('Page.navigate', { url: origin + '/scoutline' });
   await click('.hero a[href="#search"]');
   const exampleQuery = await until(() => evaluate("document.querySelector('#query-form textarea')?.value"), '예시 검색 문장');
   await click('#query-form button[type=submit]');
@@ -184,8 +186,8 @@ try {
   await click('#review-complete [data-next-report]');
   const correctedReport = await until(() => evaluate('(' + (async () => {
     const row = document.querySelector('.report-list li')?.innerText;
-    if (!row?.includes('영상 검수 후 추천 갱신') || !row.includes('테스트 SMTP 수신 완료')) return null;
-    const state = await fetch('/api/state').then((response) => response.json());
+    if (!row?.includes('영상 검수 후 추천 갱신') || !row.includes('시연 수신함 도착')) return null;
+    const state = JSON.parse(localStorage.getItem('scoutline.demo.state.v1'));
     const report = state.reports[0];
     return {
       originalClip: state.analyses.p01.clips[0], mechanics: state.analyses.p01.mechanicsScore,
@@ -202,7 +204,7 @@ try {
   const links = [...correctedReport.visible.matchAll(/https?:\/\/\S+\/#player\/(p\d+)/g)];
   assert.deepEqual(links.map((match) => match[1]), candidates);
   for (const [link] of links) assert.equal(new URL(link).origin, origin);
-  assert(correctedReport.visible.includes(origin + '/media/pitching-demo.webm#t=2.7,4.15'));
+  assert(correctedReport.visible.includes(origin + '/scoutline/media/pitching-demo.webm#t=2.7,4.15'));
   assert.equal(correctedReport.receipt, createHash('sha256').update(correctedReport.body).digest('hex'));
   assert.equal(await evaluate(`document.querySelectorAll('a[href^="#player/"][href*="from=mail"]').length`), 3);
   assert(await evaluate(`Boolean(document.querySelector('a[href^="/media/"][href*="#t=2.7,4.15"]'))`));
@@ -234,11 +236,11 @@ try {
   await until(() => evaluate("document.querySelectorAll('.data-table tbody tr').length === 3"), '예시 조건 재실행');
   await click('[data-share-search]');
   const shareUrl = await until(() => evaluate("document.querySelector('#shared-link input')?.value"), '조건 공유 링크');
-  await send('Network.clearBrowserCookies');
+  await send('Storage.clearDataForOrigin', { origin, storageTypes: 'local_storage' });
   await send('Page.navigate', { url: 'about:blank' });
   await send('Page.navigate', { url: shareUrl });
   await until(() => evaluate("document.querySelectorAll('.data-table tbody tr').length === 3 && document.querySelector('#query-form textarea')?.value === '공유된 고교 투수 검색 조건'"), '별도 세션에서 공유 조건 재실행');
-  assert(await evaluate("fetch('/api/state').then(r => r.json()).then(s => s.reports.length === 0 && s.watchlist.length === 0)"));
+  assert(await evaluate(`(() => { const s = JSON.parse(localStorage.getItem('${STATE_KEY}') ?? 'null'); return !s || (s.reports.length === 0 && s.watchlist.length === 0); })()`));
 
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await click('nav [data-view=dashboard]');

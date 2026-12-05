@@ -25,13 +25,11 @@ pnpm dev                     # http://localhost:3000
 
 ## Scoutline 시연판
 
-고교 투수 추천, 투구 구간 분석·검수, 시험 SMTP 리포트를 체험할 수 있는 [Scoutline 실행판](standalone/scoutline/README.md)을 포함합니다. 저장소 루트에서 아래 명령을 실행하고 [시연 시작](http://127.0.0.1:4173)을 엽니다.
+고교 투수 추천, 투구 구간 분석·검수, 추천 리포트 메일 흐름을 체험하는 [Scoutline](standalone/scoutline/README.md)은 Next 앱의 `/scoutline`에서 열립니다 (`pnpm dev` 후 http://localhost:3000/scoutline, 배포판은 https://afkathon.vercel.app/scoutline).
 
-```bash
-pnpm --dir standalone/scoutline demo
-```
-
-시연판은 등록된 공개 투구 영상과 가상 선수 기록을 사용하며, 기존 Next.js 앱은 위의 `pnpm dev`로 실행합니다.
+- 앱 파일은 `public/scoutline/`에 있는 정적 앱입니다. 서버 없이 브라우저 안의 시연 API(`public/scoutline/local-api.mjs`)가 처리합니다.
+- 수요·관심 선수·리포트는 브라우저마다 localStorage에 저장됩니다. Vercel 서버리스에서는 서버 메모리 세션과 별도 SMTP 포트를 쓸 수 없기 때문입니다.
+- 메일은 실제로 보내지 않고 **시연 수신함**에 저장합니다.
 
 ## 협업 규칙
 

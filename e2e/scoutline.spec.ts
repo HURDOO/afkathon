@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 
-const demoURL = process.env.SCOUTLINE_E2E_BASE_URL ?? "http://127.0.0.1:4201";
+// Scoutline은 Next 앱의 /scoutline 에서 브라우저 안 시연 API로 동작한다 (서버·SMTP 없음).
+const demoURL = "/scoutline";
 const disallowed = "select, input[type=file], a[target=_blank], [contenteditable]:not([contenteditable=false]), canvas";
 const missingPlaceholder = "input:not([type=hidden]):not([placeholder]), textarea:not([placeholder])";
 
@@ -11,7 +12,7 @@ async function expectRobotCompatible(page: Page) {
   await expect(page.locator(missingPlaceholder)).toHaveCount(0);
 }
 
-test("Scoutline 공개 시연에서 3명 추천부터 영상 검수와 메일 수신까지 완료한다", async ({ page }, testInfo) => {
+test("Scoutline 공개 시연에서 3명 추천부터 영상 검수와 시연 수신함 도착까지 완료한다", async ({ page }, testInfo) => {
   const errors: string[] = [];
   page.on("console", (message) => {
     if (message.type() === "error") errors.push(message.text());
@@ -46,17 +47,15 @@ test("Scoutline 공개 시연에서 3명 추천부터 영상 검수와 메일 �
     await expect(page.getByText("검수 완료", { exact: true })).toBeVisible();
   });
 
-  await test.step("검수 리포트 3명과 시험 SMTP 수신 본문을 확인한다", async () => {
+  await test.step("검수 리포트 3명과 시연 수신함 본문을 확인한다", async () => {
     await page.getByRole("navigation").getByRole("link", { name: "추천 메일" }).click();
     const latest = page.locator(".report-list li").first();
     await expect(latest).toContainText("영상 검수 후 추천 갱신");
     await expect(latest).toContainText("3명");
-    await expect(latest).toContainText("테스트 SMTP 수신 완료", { timeout: 15_000 });
+    await expect(latest).toContainText("시연 수신함 도착", { timeout: 15_000 });
     await expect(page.locator(".report-body")).toContainText("#t=2.7,4.15");
-    await expect(page.locator("[data-test-receipt]")).toContainText("테스트 수신함 본문 일치");
-    const response = await page.request.get(new URL("/api/state", demoURL).href);
-    expect(response.ok()).toBe(true);
-    const { reports } = await response.json();
+    await expect(page.locator("[data-test-receipt]")).toContainText("시연 수신함 본문 일치");
+    const { reports } = await page.evaluate(() => JSON.parse(localStorage.getItem("scoutline.demo.state.v1") ?? "{}"));
     const report = reports[0];
     expect(report.playerCount).toBe(3);
     expect(report.testReceipt).toBe(createHash("sha256").update(report.body).digest("hex"));

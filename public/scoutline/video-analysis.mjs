@@ -1,5 +1,5 @@
 export const DEMO_VIDEO = Object.freeze({
-  url: '/media/pitching-demo.webm',
+  url: '/scoutline/media/pitching-demo.webm',
   title: 'Tim Peterson 투구 장면',
   credit: 'D. Benjamin Miller · Wikimedia Commons',
   license: 'CC0 1.0',
@@ -7,7 +7,7 @@ export const DEMO_VIDEO = Object.freeze({
   duration: 7,
 });
 
-const MODEL_ROOT = '/media/movenet';
+const MODEL_ROOT = '/scoutline/media/movenet';
 const INPUT_SIZE = 192;
 const MIN_KEYPOINT_SCORE = 0.28;
 const SAMPLE_RATE = 9;
