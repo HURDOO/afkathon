@@ -24,12 +24,12 @@ import {
 } from "@/lib/game-sim";
 import { addEvents, undoLastBatch, useLiveGame } from "@/lib/live-game-store";
 import { toDraft, type ParsedEvent } from "@/lib/record-parse";
-import { RESULT_LABEL, formatTime, type ResultType } from "@/lib/types";
+import { RESULT_LABEL, formatTime, parseTime, type ResultType } from "@/lib/types";
 import { Chip } from "@/components/chip";
 import { Diamond, PitchSequence, PitcherBox, PlayFeed, Scoreboard, Situation } from "./game-widgets";
 
 const PITCH_BUTTONS: PitchType[] = ["ball", "called_strike", "swinging_strike", "foul"];
-const VIDEO_LENGTH = 180;
+const VIDEO_LENGTH = 9666; // KBSA 공식 중계 영상 길이 (2:41:06)
 const EXAMPLES = ["좌중간 2루타, 1루 주자 홈인", "2루 도루 성공", "보크", "유격수 땅볼, 1루 주자 2루에서 아웃"];
 
 type Message = { text: string; scoutId?: string; error?: boolean };
@@ -42,13 +42,6 @@ type SpeechCtor = new () => {
   start: () => void;
 };
 
-function parseTime(v: string): number | null {
-  const t = v.trim();
-  const m = t.match(/^(\d+):(\d{1,2})$/);
-  if (m) return Number(m[1]) * 60 + Number(m[2]);
-  return /^\d+$/.test(t) ? Number(t) : null;
-}
-
 const materialize = (drafts: Draft[], videoTime: number | null = null): GameEvent[] =>
   drafts.map((d, i) => ({ ...d, id: `draft-${i}`, videoTime, source: "recorder" }) as GameEvent);
 
@@ -59,13 +52,13 @@ export function GameCenter() {
   const [tab, setTab] = useState<"feed" | "pitchers">("feed");
   const [message, setMessage] = useState<Message | null>(null);
 
-  // 투구는 추천 시점을 밀지 않는다 (같은 타석 안에서는 같은 장면)
-  const lastVideo = [...state.plays].reverse().find((p) => p.videoTime != null)?.videoTime ?? 0;
-  const suggested = lastVideo + 8 <= VIDEO_LENGTH ? formatTime(lastVideo + 8) : "";
+  // 직전 타석이 영상에 연결돼 있을 때만 그 뒤 시점을 추천한다 (투구는 추천 시점을 밀지 않는다)
+  const lastVideo = state.plays.at(-1)?.videoTime;
+  const suggested = lastVideo != null && lastVideo + 8 <= VIDEO_LENGTH ? formatTime(lastVideo + 8) : "";
 
   return (
     <div className="flex flex-col gap-5">
-      <Scoreboard game={game} state={state} date={meta.date} />
+      <Scoreboard game={game} state={state} date={meta.date} title={meta.title} />
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
         <div className="flex flex-col gap-5 lg:sticky lg:top-4 lg:self-start">
@@ -304,7 +297,7 @@ function VideoTimeField({ time, setTime }: { time: string; setTime: (v: string) 
       <input
         value={time}
         onChange={(e) => setTime(e.target.value)}
-        placeholder="영상 시점 (예: 2:58)"
+        placeholder="영상 시점 (예: 2:32:25)"
         className="w-36 rounded-lg border border-zinc-300 bg-transparent px-2 py-1 dark:border-zinc-700"
       />
       <span className="hidden text-xs text-zinc-500 sm:inline">비우면 영상 미연결</span>

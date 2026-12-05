@@ -15,7 +15,7 @@ import {
 import { formatTime, type ResultType } from "@/lib/types";
 
 // ── 스코어보드 ────────────────────────────────────────────────────────────────
-export function Scoreboard({ game, state, date }: { game: LiveGame; state: GameState; date: string }) {
+export function Scoreboard({ game, state, date, title }: { game: LiveGame; state: GameState; date: string; title: string }) {
   const innings = Math.max(9, state.inning);
   const cols = Array.from({ length: innings }, (_, i) => i + 1);
   const rows = [
@@ -30,7 +30,7 @@ export function Scoreboard({ game, state, date }: { game: LiveGame; state: GameS
           <span className="rounded bg-red-600 px-1.5 py-0.5 text-xs font-bold">LIVE</span>
           <span className="text-zinc-300">{state.inning}회{state.half} 진행 중</span>
         </span>
-        <span className="text-xs text-zinc-400">{date} · 연습경기</span>
+        <span className="text-xs text-zinc-400">{date} · {title}</span>
       </div>
 
       <div className="flex items-center justify-center gap-4 px-4 py-5 sm:gap-10">

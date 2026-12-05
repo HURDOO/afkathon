@@ -4,14 +4,14 @@ export default function Home() {
   return (
     <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-10 px-4 py-12">
       <section className="animate-fade-up flex flex-col gap-5">
-        <p className="text-sm font-medium text-zinc-500">독립야구단 트라이아웃 지원자 검토</p>
+        <p className="text-sm font-medium text-zinc-500">고교야구 투수 스카우팅</p>
         <h1 className="text-3xl font-bold leading-tight tracking-tight sm:text-4xl">
           경기 영상 전체를 돌려보지 말고,
           <br />
           보고 싶은 타석만 바로 보세요
         </h1>
         <p className="text-zinc-600 dark:text-zinc-400">
-          기록원이 경기 중에 남긴 타석 기록이 영상 시점과 연결됩니다. 스카우트는 “주자 있을 때 삼진·볼넷”처럼 상황을 고르면 두 지원자의 해당 장면을 나란히 비교할 수 있어요.
+          기록원이 경기 중에 남긴 타석 기록이 중계 영상 시점과 연결됩니다. 스카우트는 “주자 있을 때 삼진·볼넷”처럼 상황을 고르면 두 투수의 해당 장면을 나란히 비교할 수 있어요. 예시는 2026 봉황대기 16강 충암고–강릉고 실제 경기 기록(KBSA)입니다.
         </p>
         <div>
           <Link href="/scout" className="press inline-block rounded-lg bg-zinc-900 px-6 py-3 font-medium text-white dark:bg-white dark:text-black">
@@ -24,9 +24,9 @@ export default function Home() {
         <RoleCard
           href="/scout"
           who="스카우트 · 선발 담당자"
-          title="지원자 비교"
-          body="투수 지원자 두 명을 놓고 위기 상황, 득점권 승부처럼 보고 싶은 장면만 골라 바로 재생합니다."
-          cta="지원자 비교하기 →"
+          title="투수 비교"
+          body="충암고 김지율과 강릉고 김민찬을 놓고 위기 상황, 득점권 승부처럼 보고 싶은 장면만 골라 바로 재생합니다."
+          cta="투수 비교하기 →"
         />
         <RoleCard
           href="/record"

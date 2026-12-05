@@ -7,17 +7,18 @@ import { simulate } from "@/lib/game-sim";
 import { useLiveGame } from "@/lib/live-game-store";
 import {
   RESULT_LABEL,
+  formatInningsText,
   formatTime,
   hasRunners,
   isScoringPosition,
   type Game,
   type PlateAppearance,
+  type Pitcher,
   type ResultType,
 } from "@/lib/types";
 import { Chip } from "@/components/chip";
 
 type Situation = "all" | "runners" | "scoring";
-type Range = "recent3" | "all";
 
 const SITUATIONS: { value: Situation; label: string }[] = [
   { value: "all", label: "모든 상황" },
@@ -30,8 +31,15 @@ const PRESETS: { label: string; hint: string; situation: Situation; results: Res
   { label: "득점권 승부 전체", hint: "2·3루에 주자가 있을 때", situation: "scoring", results: ["K", "BB", "HIT", "OUT"] },
   { label: "모든 삼진", hint: "결정구만 모아 보기", situation: "all", results: ["K"] },
 ];
-const CLIP_SECONDS = 12;
 const gameById = new Map(GAMES.map((g) => [g.id, g]));
+const pitcherById = new Map(CANDIDATES.map((p) => [p.id, p]));
+const opponentOf = (game: Game, pitcher: Pitcher | undefined) => (pitcher?.school === game.home ? game.away : game.home);
+
+/** 유튜브 경기 영상을 그 타석 시점부터 재생하는 embed 주소 */
+function embedUrl(youtubeId: string, start: number) {
+  const params = new URLSearchParams({ start: String(Math.floor(start)), autoplay: "1", mute: "1", playsinline: "1", rel: "0" });
+  return `https://www.youtube-nocookie.com/embed/${youtubeId}?${params}`;
+}
 
 export function ScoutBoard() {
   const newId = useSearchParams().get("new");
@@ -43,9 +51,7 @@ export function ScoutBoard() {
 
   const [situation, setSituation] = useState<Situation>("all");
   const [results, setResults] = useState<Set<ResultType>>(new Set(RESULTS));
-  const [range, setRange] = useState<Range>("recent3");
   const [playing, setPlaying] = useState<PlateAppearance | null>(null);
-  const videoRef = useRef<HTMLVideoElement>(null);
   const playerRef = useRef<HTMLElement>(null);
 
   const toggleResult = (r: ResultType) =>
@@ -60,31 +66,14 @@ export function ScoutBoard() {
   );
 
   function play(pa: PlateAppearance) {
-    const video = videoRef.current;
-    const src = gameById.get(pa.gameId)?.video?.src;
-    if (!video || !src || pa.videoTime == null) return;
+    if (pa.videoTime == null || !gameById.get(pa.gameId)?.video) return;
     setPlaying(pa);
     playerRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    const start = () => {
-      video.currentTime = pa.videoTime!;
-      void video.play().catch(() => {});
-    };
-    if (video.getAttribute("src") !== src) {
-      video.setAttribute("src", src);
-      video.addEventListener("loadedmetadata", start, { once: true });
-      video.load();
-    } else start();
-  }
-
-  function onTimeUpdate() {
-    const video = videoRef.current;
-    if (video && playing?.videoTime != null && video.currentTime >= playing.videoTime + CLIP_SECONDS) video.pause();
   }
 
   const playingGame = playing ? gameById.get(playing.gameId) : null;
-  const playingPitcher = playing ? CANDIDATES.find((p) => p.id === playing.pitcherId) : null;
+  const playingPitcher = playing ? pitcherById.get(playing.pitcherId) : undefined;
   const summary = [
-    range === "recent3" ? "최근 3경기" : "전체 경기",
     SITUATIONS.find((s) => s.value === situation)!.label,
     results.size === RESULTS.length ? "모든 결과" : RESULTS.filter((r) => results.has(r)).map((r) => RESULT_LABEL[r]).join("·") || "결과 미선택",
   ].join(" · ");
@@ -130,26 +119,25 @@ export function ScoutBoard() {
                 <Chip key={r} pressed={results.has(r)} onClick={() => toggleResult(r)}>{RESULT_LABEL[r]}</Chip>
               ))}
             </FilterRow>
-            <FilterRow label="범위">
-              <Chip pressed={range === "recent3"} onClick={() => setRange("recent3")}>최근 3경기</Chip>
-              <Chip pressed={range === "all"} onClick={() => setRange("all")}>전체 경기</Chip>
-            </FilterRow>
           </div>
         </details>
       </section>
 
       <section ref={playerRef} aria-label="영상" className="flex flex-col gap-2 scroll-mt-4">
         <h2 className="text-sm font-medium text-zinc-500">2. 타석을 누르면 그 장면부터 재생돼요</h2>
-        <div className="relative overflow-hidden rounded-xl bg-zinc-900">
-          <video
-            ref={videoRef}
-            className={`aspect-video max-h-[45vh] w-full ${playing ? "" : "invisible"}`}
-            controls
-            muted
-            playsInline
-            onTimeUpdate={onTimeUpdate}
-          />
-          {playing && <span key={playing.id} aria-hidden className="animate-ring-pulse pointer-events-none absolute inset-0 rounded-xl" />}
+        <div className="relative aspect-video max-h-[45vh] w-full overflow-hidden rounded-xl bg-zinc-900">
+          {playing && playingGame?.video && (
+            <iframe
+              key={playing.id}
+              src={embedUrl(playingGame.video.youtubeId, playing.videoTime!)}
+              title={`${playingGame.title} ${playing.inning}회${playing.half} ${playing.detail}`}
+              className="absolute inset-0 h-full w-full"
+              allow="autoplay; encrypted-media; picture-in-picture"
+              referrerPolicy="strict-origin-when-cross-origin"
+              allowFullScreen
+            />
+          )}
+          {playing && <span key={`ring-${playing.id}`} aria-hidden className="animate-ring-pulse pointer-events-none absolute inset-0 rounded-xl" />}
           {!playing && (
             <p className="absolute inset-0 flex items-center justify-center px-6 text-center text-sm text-zinc-400">
               아래 목록에서 ▶ 장면 보기를 누르세요
@@ -161,8 +149,8 @@ export function ScoutBoard() {
             <span key={playing.id} className="animate-fade-up inline">
               <b>재생 중: {playingPitcher.name}</b>
               <span className="text-zinc-500">
-                {" "}· {playingGame.date} vs {playingGame.opponent} · {playing.inning}회{playing.half} {playing.runners === "없음" ? "주자 없음" : `주자 ${playing.runners}`} ·{" "}
-                {playing.detail} · {formatTime(playing.videoTime!)}부터 {CLIP_SECONDS}초{" "}
+                {" "}· {playingGame.date} vs {opponentOf(playingGame, playingPitcher)} · {playing.inning}회{playing.half}{" "}
+                {playing.runners === "없음" ? "주자 없음" : `주자 ${playing.runners}`} · {playing.detail} · 영상 {formatTime(playing.videoTime!)}부터{" "}
               </span>
               <SourceBadge game={playingGame} />
             </span>
@@ -172,10 +160,8 @@ export function ScoutBoard() {
 
       <div className="grid gap-6 md:grid-cols-2">
         {CANDIDATES.map((pitcher) => {
-          const games = GAMES.filter((g) => g.pitcherId === pitcher.id).sort((a, b) => b.date.localeCompare(a.date));
-          const gameIds = new Set((range === "recent3" ? games.slice(0, 3) : games).map((g) => g.id));
           const matches = all
-            .filter((pa) => pa.pitcherId === pitcher.id && gameIds.has(pa.gameId) && results.has(pa.result))
+            .filter((pa) => pa.pitcherId === pitcher.id && results.has(pa.result))
             .filter((pa) => (situation === "runners" ? hasRunners(pa.runners) : situation === "scoring" ? isScoringPosition(pa.runners) : true))
             .sort((a, b) => gameById.get(b.gameId)!.date.localeCompare(gameById.get(a.gameId)!.date) || a.inning - b.inning);
           const isLinked = (pa: PlateAppearance) => pa.videoTime != null && !!gameById.get(pa.gameId)?.video;
@@ -184,11 +170,25 @@ export function ScoutBoard() {
 
           return (
             <section key={pitcher.id} aria-label={pitcher.name} className="flex flex-col gap-3">
-              <header className="flex items-baseline justify-between gap-2">
+              <header className="flex flex-col gap-1">
                 <h2 className="text-xl font-bold">
-                  {pitcher.name} <span className="text-base font-normal text-zinc-500">{pitcher.hand} · {pitcher.age}세</span>
+                  {pitcher.name}{" "}
+                  <span className="text-base font-normal text-zinc-500">
+                    {pitcher.school} #{pitcher.backNumber}
+                  </span>
                 </h2>
-                <span className="text-sm text-zinc-500">{pitcher.note}</span>
+                {pitcher.season && (
+                  <p className="text-sm text-zinc-600 dark:text-zinc-400">
+                    {pitcher.season.year} 시즌 {pitcher.season.games}경기 {pitcher.season.wins}승 {pitcher.season.losses}패 · 평균자책점{" "}
+                    <b>{pitcher.season.era.toFixed(2)}</b> · {formatInningsText(pitcher.season.innings)}이닝 · 탈삼진 {pitcher.season.strikeouts} · 볼넷{" "}
+                    {pitcher.season.walks} · WHIP {pitcher.season.whip.toFixed(2)}
+                  </p>
+                )}
+                {pitcher.recordUrl && (
+                  <a href={pitcher.recordUrl} className="text-xs text-zinc-500 underline">
+                    KBSA 공식 기록 보기
+                  </a>
+                )}
               </header>
 
               <div className="grid grid-cols-3 gap-2 text-center">
@@ -252,22 +252,25 @@ function FilterRow({ label, children }: { label: string; children: React.ReactNo
   );
 }
 
+const SOURCE_BADGE = {
+  official: { text: "공식 중계 영상", className: "bg-emerald-100 text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-200" },
+  recorder: { text: "기록원 확인 영상", className: "bg-sky-100 text-sky-900 dark:bg-sky-900/40 dark:text-sky-200" },
+  player: { text: "선수 제출 영상", className: "bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200" },
+} as const;
+
 function SourceBadge({ game }: { game: Game }) {
   if (!game.video) return null;
-  const isPlayer = game.video.source === "player";
+  const badge = SOURCE_BADGE[game.video.source];
   return (
-    <span
-      className={`whitespace-nowrap rounded px-1.5 py-0.5 text-xs font-medium ${
-        isPlayer ? "bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200" : "bg-emerald-100 text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-200"
-      }`}
-    >
-      {isPlayer ? "선수 제출 영상" : "기록원 확인 영상"} · {game.video.label}
+    <span className={`whitespace-nowrap rounded px-1.5 py-0.5 text-xs font-medium ${badge.className}`}>
+      {badge.text} · {game.video.label}
     </span>
   );
 }
 
 function PaText({ pa }: { pa: PlateAppearance }) {
   const game = gameById.get(pa.gameId)!;
+  const pitcher = pitcherById.get(pa.pitcherId);
   return (
     <>
       <span>
@@ -277,7 +280,7 @@ function PaText({ pa }: { pa: PlateAppearance }) {
         </span>
       </span>
       <span className="text-xs text-zinc-500">
-        {game.date} vs {game.opponent}
+        {game.date} vs {opponentOf(game, pitcher)} · {game.title}
       </span>
     </>
   );

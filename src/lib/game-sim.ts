@@ -34,7 +34,19 @@ export type DraftEvent = DistributiveOmit<GameEvent, "id">;
 export type PlayDraft = DistributiveOmit<GameEvent, "id" | "videoTime" | "source" | "rawText" | "batch">;
 
 export type TeamSide = { name: string; lineup: string[]; pitcherId: string };
-export type LiveGame = { gameId: string; away: TeamSide; home: TeamSide; events: GameEvent[] };
+/**
+ * 경기 중간부터 기록할 때의 시작 상태 (이닝 시작 시점만 지원).
+ * order는 다음 타자의 타순 인덱스(0 = 1번), lineScore는 이미 끝난 이닝의 득점.
+ */
+export type GameStart = {
+  inning: number;
+  half: Half;
+  order: { away: number; home: number };
+  lineScore: { away: number[]; home: number[] };
+  hits: { away: number; home: number };
+  walks: { away: number; home: number };
+};
+export type LiveGame = { gameId: string; away: TeamSide; home: TeamSide; start?: GameStart; events: GameEvent[] };
 
 /** 베이스별 주자 이름 (null = 비어 있음) */
 export type Bases = [string | null, string | null, string | null];
@@ -195,16 +207,24 @@ export function applyMoves(bases: Bases, batter: string | null, moves: RunnerMov
 }
 
 export function simulate(game: LiveGame): GameState {
-  let inning = 1;
-  let half: Half = "초";
+  const start = game.start;
+  let inning = start?.inning ?? 1;
+  let half: Half = start?.half ?? "초";
   let outs = 0;
   let bases: Bases = [null, null, null];
   let balls = 0;
   let strikes = 0;
   let pitches: PitchType[] = [];
-  const order = { away: 0, home: 0 };
-  const lineScore = { away: [0], home: [] as number[] };
-  const totals = { away: { R: 0, H: 0, BB: 0 }, home: { R: 0, H: 0, BB: 0 } };
+  const order = { ...(start?.order ?? { away: 0, home: 0 }) };
+  // 진행 중인 이닝 칸을 하나 열어 둔다
+  const lineScore = start
+    ? { away: [...start.lineScore.away, ...(half === "초" ? [0] : [])], home: [...start.lineScore.home, ...(half === "말" ? [0] : [])] }
+    : { away: [0], home: [] as number[] };
+  const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+  const totals = {
+    away: { R: sum(lineScore.away), H: start?.hits.away ?? 0, BB: start?.walks.away ?? 0 },
+    home: { R: sum(lineScore.home), H: start?.hits.home ?? 0, BB: start?.walks.home ?? 0 },
+  };
   const plays: PlayLog[] = [];
   const feed: FeedItem[] = [];
 

@@ -2,22 +2,38 @@
 
 export type Runners = "없음" | "1루" | "2루" | "3루" | "1·2루" | "1·3루" | "2·3루" | "만루";
 export type ResultType = "K" | "BB" | "HIT" | "OUT";
-export type Source = "recorder" | "player"; // 기록원 확인 / 선수 업로드
+export type Source = "official" | "recorder" | "player"; // 공식 기록·중계 / 기록원 확인 / 선수 업로드
+
+export type SeasonLine = {
+  year: number;
+  games: number;
+  wins: number;
+  losses: number;
+  era: number;
+  innings: string; // 야구식 표기: "132.1" = 132⅓이닝
+  strikeouts: number;
+  walks: number;
+  whip: number;
+};
 
 export type Pitcher = {
   id: string;
   name: string;
-  hand: "우투" | "좌투";
-  age: number;
-  note: string; // 지원서 한 줄 (전 소속 등)
+  school: string;
+  backNumber: number;
+  season: SeasonLine | null;
+  recordUrl: string | null; // 공식 기록 페이지
 };
 
 export type Game = {
   id: string;
   date: string; // YYYY-MM-DD
-  opponent: string;
-  pitcherId: string;
-  video: { src: string; source: Source; label: string } | null;
+  title: string; // 대회·라운드
+  away: string;
+  home: string;
+  /** 경기 전체 중계 영상 (유튜브) */
+  video: { youtubeId: string; source: Source; label: string } | null;
+  recordUrl: string | null;
 };
 
 export type PlateAppearance = {
@@ -47,8 +63,28 @@ export const RUNNERS: Runners[] = ["없음", "1루", "2루", "3루", "1·2루", 
 export const hasRunners = (r: Runners) => r !== "없음";
 export const isScoringPosition = (r: Runners) => r !== "없음" && r !== "1루";
 
+/** 3725 → "1:02:05", 95 → "1:35" */
 export function formatTime(sec: number) {
-  const m = Math.floor(sec / 60);
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
   const s = Math.floor(sec % 60);
-  return `${m}:${String(s).padStart(2, "0")}`;
+  const ss = String(s).padStart(2, "0");
+  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+}
+
+/** "1:02:05", "62:05", "3725" → 초. 형식이 틀리면 null */
+export function parseTime(v: string): number | null {
+  const t = v.trim();
+  if (/^\d+$/.test(t)) return Number(t);
+  const parts = t.split(":");
+  if (parts.length < 2 || parts.length > 3 || !parts.every((p) => /^\d+$/.test(p))) return null;
+  if (parts.slice(1).some((p) => p.length > 2 || Number(p) >= 60)) return null;
+  return parts.reduce((sum, p) => sum * 60 + Number(p), 0);
+}
+
+/** 야구식 이닝 표기 "132.1" → "132⅓" */
+export function formatInningsText(innings: string) {
+  const [full, rest] = innings.split(".");
+  if (!rest || rest === "0") return full;
+  return `${full === "0" ? "" : full}${rest === "1" ? "⅓" : "⅔"}`;
 }
