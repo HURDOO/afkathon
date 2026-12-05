@@ -10,6 +10,7 @@ import {
   applyMoves,
   basesToRunners,
   defaultMoves,
+  dropDuplicatePaResults,
   simulate,
   type DraftEvent,
   type GameEvent,
@@ -162,7 +163,10 @@ function RecordPanel({
       });
       const data = (await res.json()) as { events?: ParsedEvent[]; engine?: string; error?: string };
       if (!res.ok || !data.events) throw new Error(data.error ?? "기록을 이해하지 못했습니다.");
-      const drafts = data.events.map(toDraft).filter((d): d is Draft => d !== null);
+      const drafts = dropDuplicatePaResults(
+        game,
+        data.events.map(toDraft).filter((d): d is Draft => d !== null),
+      );
       if (drafts.length === 0) throw new Error("기록할 플레이를 찾지 못했습니다. 다시 말해 주세요.");
       setPending({ drafts, rawText: text.trim(), engine: data.engine ?? "" });
       setMessage(null);

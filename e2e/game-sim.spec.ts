@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { LIVE_GAME } from "../src/data/demo";
-import { pitcherLine, simulate, type GameEvent, type PitchType, type RunnerMove } from "../src/lib/game-sim";
+import { dropDuplicatePaResults, pitcherLine, simulate, type GameEvent, type PitchType, type RunnerMove } from "../src/lib/game-sim";
 import type { ResultType } from "../src/lib/types";
 
 let n = 0;
@@ -61,4 +61,17 @@ test("세 번째 아웃이면 공수 교대", () => {
   const s = game([pa("K", "삼진"), pa("K", "삼진"), pa("BB", "볼넷"), run("caught_stealing", [{ from: "1", to: "OUT" }])]);
   expect([s.inning, s.half, s.outs]).toEqual([1, "말", 0]);
   expect(s.batter).toBe("1번 이준혁");
+});
+
+test("투구로 끝난 삼진 뒤의 중복 삼진 기록은 뺀다", () => {
+  const base = { ...LIVE_GAME, events: [pitch("called_strike"), pitch("called_strike")] };
+  const drafts = dropDuplicatePaResults(base, [
+    { kind: "running", play: "wild_pitch", detail: "폭투", moves: [] },
+    { kind: "pitch", pitch: "swinging_strike" },
+    { kind: "pa", result: "K", detail: "헛스윙 삼진", moves: [] },
+  ]);
+  expect(drafts.map((d) => d.kind)).toEqual(["running", "pitch"]);
+  // 투구로 끝나지 않았으면 그대로 둔다
+  const keep = dropDuplicatePaResults(LIVE_GAME, [{ kind: "pitch", pitch: "ball" }, { kind: "pa", result: "K", detail: "삼진", moves: [] }]);
+  expect(keep).toHaveLength(2);
 });

@@ -352,3 +352,28 @@ export function formatInnings(outs: number) {
 }
 
 export const BASE_LABEL: Record<MoveFrom | MoveTo, string> = { B: "타자", "1": "1루", "2": "2루", "3": "3루", H: "홈", OUT: "아웃" };
+
+/**
+ * AI가 "헛스윙 삼진"을 투구(헛스윙)와 타석 결과(삼진)로 두 번 넣는 경우가 있다.
+ * 투구로 이미 타석이 끝났는데 바로 뒤에 같은 결과의 타석 기록이 오면 중복이므로 뺀다.
+ */
+export function dropDuplicatePaResults(game: LiveGame, drafts: PlayDraft[]): PlayDraft[] {
+  const kept: PlayDraft[] = [];
+  let endedBy: ResultType | null = null;
+  for (const d of drafts) {
+    if (d.kind === "pa" && endedBy && d.result === endedBy) {
+      endedBy = null;
+      continue;
+    }
+    endedBy = null;
+    if (d.kind === "pitch") {
+      const toEvents = (list: PlayDraft[]) => list.map((x, i) => ({ ...x, id: `n${i}`, videoTime: null, source: "recorder" }) as GameEvent);
+      const before = simulate({ ...game, events: [...game.events, ...toEvents(kept)] }).plays.length;
+      const after = simulate({ ...game, events: [...game.events, ...toEvents([...kept, d])] });
+      if (after.plays.length > before) endedBy = after.plays.at(-1)!.result;
+    }
+    kept.push(d);
+  }
+  return kept;
+}
+
