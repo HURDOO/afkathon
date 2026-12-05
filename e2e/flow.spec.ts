@@ -112,3 +112,25 @@ test("메일 API: 이미 보낸 추천 결과는 다시 보내지 않는다", as
   const bad = await request.post("/api/scout/mail", { data: { ...body, to: "not-an-email" } });
   expect(bad.status()).toBe(400);
 });
+
+test("나머지 화면: 대시보드·선수 상세·관심 선수", async ({ page }) => {
+  const errors = trackErrors(page);
+  await step1(page);
+  await page.getByRole("button", { name: "분석 실행" }).click();
+  await expect(page.getByRole("link", { name: /재추천 결과 보기/ })).toBeVisible();
+
+  await page.goto("/");
+  await expect(page.getByRole("region", { name: "추천 선수" })).toContainText("테스트투수07");
+  await expect(page.getByRole("region", { name: "최근 영상 분석" })).toContainText("테스트투수07");
+  await page.getByRole("region", { name: "추천 선수" }).getByRole("link", { name: "테스트투수07" }).click();
+
+  await expect(page.getByRole("heading", { name: "테스트투수07" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "공식 기록" })).toContainText("26.2");
+  await expect(page.getByRole("region", { name: "추천 사유" })).toContainText("1위");
+  await expect(page.getByRole("region", { name: "영상 분석" })).toContainText("장면 간 일관성");
+  await page.getByRole("button", { name: "☆ 관심 선수에 추가" }).click();
+
+  await page.getByRole("link", { name: "관심 선수" }).click();
+  await expect(page.getByRole("table", { name: "관심 선수 비교" })).toContainText("테스트투수07");
+  expect(errors).toEqual([]);
+});

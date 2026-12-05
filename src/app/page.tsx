@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Dashboard } from "./dashboard";
 
 export default function Home() {
   return (
@@ -34,6 +35,8 @@ export default function Home() {
           </li>
         ))}
       </ol>
+
+      <Dashboard />
     </main>
   );
 }
